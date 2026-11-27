@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from rosetta.readers import UnsupportedFormatError, read_tables
@@ -30,6 +31,21 @@ def test_tab_separated_file_is_detected(tmp_path: Path) -> None:
     [table] = read_tables(path)
 
     assert table.frame["qty"].sum() == 8
+
+
+def test_workbook_yields_one_table_per_non_empty_sheet(monthly_workbook: Path) -> None:
+    tables = read_tables(monthly_workbook)
+
+    assert [table.name for table in tables] == ["monthly/Revenue", "monthly/Headcount"]
+    assert [table.sheet for table in tables] == ["Revenue", "Headcount"]
+
+
+def test_workbook_sheet_keeps_column_types(monthly_workbook: Path) -> None:
+    revenue = read_tables(monthly_workbook)[0].frame
+
+    assert list(revenue.columns) == ["month", "region", "revenue"]
+    assert pd.api.types.is_datetime64_any_dtype(revenue["month"])
+    assert revenue["revenue"].sum() == pytest.approx(353_750.0)
 
 
 def test_unknown_extension_is_rejected(tmp_path: Path) -> None:

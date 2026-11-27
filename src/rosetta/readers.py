@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 _SNIFF_SIZE = 64 * 1024
+_EXCEL_SUFFIXES = {".xlsx", ".xlsm"}
 
 
 class UnsupportedFormatError(ValueError):
@@ -24,7 +25,22 @@ def read_tables(path: Path) -> list[Table]:
     suffix = path.suffix.lower()
     if suffix == ".csv":
         return [Table(name=path.stem, source=path, sheet=None, frame=_read_csv(path))]
+    if suffix in _EXCEL_SUFFIXES:
+        return _read_workbook(path)
     raise UnsupportedFormatError(f"Unsupported file type '{suffix}' for {path.name}")
+
+
+def _read_workbook(path: Path) -> list[Table]:
+    sheets = pd.read_excel(path, sheet_name=None)
+    tables = []
+    for sheet, frame in sheets.items():
+        frame = frame.dropna(how="all").dropna(axis="columns", how="all")
+        if frame.empty:
+            continue
+        tables.append(
+            Table(name=f"{path.stem}/{sheet}", source=path, sheet=str(sheet), frame=frame)
+        )
+    return tables
 
 
 def _read_csv(path: Path) -> pd.DataFrame:

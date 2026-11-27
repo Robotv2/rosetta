@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 
@@ -26,4 +27,22 @@ def french_export_csv(tmp_path: Path) -> Path:
         "Bretagne;Électroménager;7;8400,25\n",
         encoding="cp1252",
     )
+    return path
+
+
+@pytest.fixture
+def monthly_workbook(tmp_path: Path) -> Path:
+    path = tmp_path / "monthly.xlsx"
+    revenue = pd.DataFrame(
+        {
+            "month": pd.to_datetime(["2026-09-01", "2026-10-01", "2026-11-01"]),
+            "region": ["North", "North", "South"],
+            "revenue": [120_000.0, 135_500.0, 98_250.0],
+        }
+    )
+    headcount = pd.DataFrame({"team": ["Sales", "Support"], "fte": [14, 9]})
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        revenue.to_excel(writer, sheet_name="Revenue", index=False)
+        headcount.to_excel(writer, sheet_name="Headcount", index=False)
+        pd.DataFrame().to_excel(writer, sheet_name="Notes", index=False)
     return path
