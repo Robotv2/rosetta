@@ -5,6 +5,8 @@ from typing import Annotated
 import typer
 
 from rosetta import __version__
+from rosetta.contracts import bind_inputs
+from rosetta.metrics import evaluate_metrics
 from rosetta.profiling import (
     ColumnProfile,
     DocumentProfile,
@@ -14,8 +16,10 @@ from rosetta.profiling import (
     profile_image,
     profile_table,
 )
+from rosetta.query import QueryError
 from rosetta.readers import InputError
 from rosetta.sources import load_inputs
+from rosetta.spec import SpecError, load_spec
 
 app = typer.Typer(
     name="rosetta",
@@ -64,6 +68,34 @@ def inspect(
     blocks += [_render_document(profile) for profile in documents]
     blocks += [_render_image(profile) for profile in images]
     typer.echo("\n\n".join(blocks) if blocks else "No supported files found.")
+
+
+@app.command()
+def check(
+    spec_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Spec file.")],
+    paths: Annotated[list[Path], typer.Argument(exists=True, help="Input files or folders.")],
+) -> None:
+    """Check inputs against a spec and compute its metrics, without calling a model."""
+    try:
+        spec = load_spec(spec_path)
+        bound = bind_inputs(spec.inputs, load_inputs(paths))
+        results = evaluate_metrics(spec.metrics, bound.tables)
+    except (SpecError, InputError, QueryError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+
+    lines = ["Inputs"]
+    for name in bound.tables.names():
+        table = bound.tables.get(name)
+        sheet = f", sheet {table.sheet}" if table.sheet else ""
+        lines.append(f"  {name}: {table.source.name}{sheet}, {len(table.frame)} rows")
+    lines += [f"  {role}: {doc.source.name}" for role, doc in bound.documents.items()]
+    lines += [f"  {role}: {image.source.name}" for role, image in bound.images.items()]
+    for metric in spec.metrics:
+        title = f"{metric.name} - {metric.description}" if metric.description else metric.name
+        result = results[metric.name].to_csv(index=False, lineterminator="\n").rstrip("\n")
+        lines += ["", title, result]
+    typer.echo("\n".join(lines))
 
 
 def _render_document(profile: DocumentProfile) -> str:

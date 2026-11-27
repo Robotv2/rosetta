@@ -1,11 +1,14 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import pytest
 from typer.testing import CliRunner
 
 from rosetta import __version__
 from rosetta.cli import app
+from rosetta.spec import TransformationSpec, save_spec
 
 runner = CliRunner()
 
@@ -90,3 +93,54 @@ def test_inspect_reports_unreadable_files(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "Error: broken.docx could not be read as docx" in result.stderr
+
+
+@pytest.fixture
+def spec_file(tmp_path: Path, spec_payload: dict[str, Any]) -> Path:
+    path = tmp_path / "spec.yaml"
+    spec_payload["metrics"][0]["description"] = "Revenue per region"
+    save_spec(TransformationSpec.model_validate(spec_payload), path)
+    return path
+
+
+def test_check_binds_inputs_and_prints_metrics(
+    spec_file: Path, monthly_workbook: Path, memo_docx: Path, chart_png: Path
+) -> None:
+    result = runner.invoke(
+        app, ["check", str(spec_file), str(monthly_workbook), str(memo_docx), str(chart_png)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        "Inputs",
+        "  revenue: monthly.xlsx, sheet Revenue, 3 rows",
+        "  memo: memo.docx",
+        "  chart: chart.png",
+        "",
+        "revenue_by_region - Revenue per region",
+        "region,total",
+        "North,255500",
+        "South,98250",
+        "",
+        "latest_month",
+        "month_max",
+        "2026-11-01",
+    ]
+
+
+def test_check_reports_contract_violations(spec_file: Path, monthly_workbook: Path) -> None:
+    result = runner.invoke(app, ["check", str(spec_file), str(monthly_workbook)])
+
+    assert result.exit_code == 1
+    assert "Error: Inputs do not match the spec:" in result.stderr
+    assert "- memo: no document matching 'memo*.docx'" in result.stderr
+
+
+def test_check_reports_invalid_specs(tmp_path: Path, sales_csv: Path) -> None:
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("name: incomplete\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["check", str(spec), str(sales_csv)])
+
+    assert result.exit_code == 1
+    assert "Error: spec.yaml is not a valid spec:" in result.stderr
