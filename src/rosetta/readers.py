@@ -1,7 +1,11 @@
+import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+
+_SNIFF_SIZE = 64 * 1024
 
 
 class UnsupportedFormatError(ValueError):
@@ -24,4 +28,21 @@ def read_tables(path: Path) -> list[Table]:
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path)
+    text = _decode(path.read_bytes())
+    separator = _sniff_separator(text)
+    decimal = "," if separator == ";" else "."
+    return pd.read_csv(io.StringIO(text), sep=separator, decimal=decimal)
+
+
+def _decode(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252")
+
+
+def _sniff_separator(text: str) -> str:
+    try:
+        return csv.Sniffer().sniff(text[:_SNIFF_SIZE], delimiters=",;\t|").delimiter
+    except csv.Error:
+        return ","
