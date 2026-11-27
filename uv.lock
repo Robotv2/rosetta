@@ -2053,6 +2053,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "langchain" },
+    { name = "langchain-core" },
     { name = "langgraph" },
     { name = "openpyxl" },
     { name = "pandas" },
@@ -2086,6 +2087,7 @@ dev = [
 requires-dist = [
     { name = "langchain", specifier = ">=1.0" },
     { name = "langchain-anthropic", marker = "extra == 'anthropic'", specifier = ">=1.0" },
+    { name = "langchain-core", specifier = ">=1.0" },
     { name = "langchain-ollama", marker = "extra == 'ollama'", specifier = ">=1.0" },
     { name = "langchain-openai", marker = "extra == 'openai'", specifier = ">=1.0" },
     { name = "langgraph", specifier = ">=1.0" },
