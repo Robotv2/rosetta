@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import docx
 import pandas as pd
@@ -153,3 +154,57 @@ def comex_workbook(tmp_path: Path) -> Path:
         path, sheet_name="Summary", header=False, index=False, engine="openpyxl"
     )
     return path
+
+
+@pytest.fixture
+def spec_payload() -> dict[str, Any]:
+    return {
+        "name": "Business review",
+        "description": "Revenue commentary with the board memo and chart as context.",
+        "inputs": [
+            {
+                "role": "revenue",
+                "kind": "table",
+                "file_pattern": "monthly*.xlsx",
+                "sheet": "Revenue",
+                "columns": [
+                    {"name": "month", "dtype": "date"},
+                    {"name": "region", "dtype": "string"},
+                    {"name": "revenue", "dtype": "float"},
+                ],
+            },
+            {"role": "memo", "kind": "document", "file_pattern": "memo*.docx"},
+            {"role": "chart", "kind": "image", "file_pattern": "chart*.png"},
+        ],
+        "metrics": [
+            {
+                "name": "revenue_by_region",
+                "query": {
+                    "table": "revenue",
+                    "group_by": ["region"],
+                    "aggregations": [{"column": "revenue", "function": "sum", "alias": "total"}],
+                    "sort_by": ["total"],
+                    "descending": True,
+                },
+            },
+            {
+                "name": "latest_month",
+                "query": {
+                    "table": "revenue",
+                    "aggregations": [{"column": "month", "function": "max"}],
+                },
+            },
+        ],
+        "output": {
+            "language": "en",
+            "tone": "factual",
+            "sections": [
+                {
+                    "title": "Overview",
+                    "instructions": "Summarise revenue by region for the latest month.",
+                    "metrics": ["revenue_by_region", "latest_month"],
+                    "inputs": ["memo", "chart"],
+                }
+            ],
+        },
+    }
