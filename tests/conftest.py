@@ -4,7 +4,15 @@ import docx
 import pandas as pd
 import pptx
 import pytest
+from PIL import Image as PILImage
 from pptx.util import Inches
+
+
+@pytest.fixture
+def chart_png(tmp_path: Path) -> Path:
+    path = tmp_path / "chart.png"
+    PILImage.new("RGB", (64, 32), color=(30, 90, 160)).save(path)
+    return path
 
 
 def build_pdf(pages: list[str]) -> bytes:
