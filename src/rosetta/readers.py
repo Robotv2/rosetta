@@ -96,13 +96,13 @@ def _normalize_columns(labels: list[Any]) -> list[str]:
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
-    text = _decode(path.read_bytes())
+    text = decode_text(path.read_bytes())
     separator = _sniff_separator(text)
     decimal = "," if separator == ";" else "."
     return pd.read_csv(io.StringIO(text), sep=separator, decimal=decimal)
 
 
-def _decode(raw: bytes) -> str:
+def decode_text(raw: bytes) -> str:
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:

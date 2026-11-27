@@ -1,7 +1,80 @@
 from pathlib import Path
 
+import docx
 import pandas as pd
+import pptx
 import pytest
+from pptx.util import Inches
+
+
+def build_pdf(pages: list[str]) -> bytes:
+    page_ids = [4 + 2 * index for index in range(len(pages))]
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{' '.join(f'{i} 0 R' for i in page_ids)}] /Count {len(pages)} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for page_id, text in zip(page_ids, pages, strict=True):
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {page_id + 1} 0 R "
+            "/Resources << /Font << /F1 3 0 R >> >> >>"
+        )
+        stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET" if text else ""
+        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+
+    output = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(output))
+        output += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref_offset = len(output)
+    output += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    output += "".join(f"{offset:010d} 00000 n \n" for offset in offsets).encode()
+    output += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    ).encode()
+    return output
+
+
+@pytest.fixture
+def report_pdf(tmp_path: Path) -> Path:
+    path = tmp_path / "report.pdf"
+    path.write_bytes(build_pdf(["Quarterly results are up", "", "Outlook remains stable"]))
+    return path
+
+
+@pytest.fixture
+def memo_docx(tmp_path: Path) -> Path:
+    path = tmp_path / "memo.docx"
+    document = docx.Document()
+    document.add_heading("Board memo", level=1)
+    document.add_paragraph("Revenue grew in every region.")
+    table = document.add_table(rows=2, cols=2)
+    for row, values in zip(table.rows, [("Region", "Growth"), ("North", "12%")], strict=True):
+        for cell, value in zip(row.cells, values, strict=True):
+            cell.text = value
+    document.add_paragraph("Next review in January.")
+    document.save(str(path))
+    return path
+
+
+@pytest.fixture
+def review_pptx(tmp_path: Path) -> Path:
+    path = tmp_path / "review.pptx"
+    presentation = pptx.Presentation()
+    title_slide = presentation.slides.add_slide(presentation.slide_layouts[0])
+    assert title_slide.shapes.title is not None
+    title_slide.shapes.title.text = "Business review"
+    title_slide.notes_slide.notes_text_frame.text = "Open with the headline figure."
+    table_slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    assert table_slide.shapes.title is not None
+    table_slide.shapes.title.text = "Revenue by region"
+    table = table_slide.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(4), Inches(1)).table
+    for row_index, values in enumerate([("Region", "Revenue"), ("North", "120k")]):
+        for column_index, value in enumerate(values):
+            table.cell(row_index, column_index).text = value
+    presentation.save(str(path))
+    return path
 
 
 @pytest.fixture
