@@ -46,3 +46,20 @@ def monthly_workbook(tmp_path: Path) -> Path:
         headcount.to_excel(writer, sheet_name="Headcount", index=False)
         pd.DataFrame().to_excel(writer, sheet_name="Notes", index=False)
     return path
+
+
+@pytest.fixture
+def comex_workbook(tmp_path: Path) -> Path:
+    path = tmp_path / "comex.xlsx"
+    rows = [
+        ["Monthly business review", None, None, None],
+        ["Generated on 2026-11-02", None, None, None],
+        [None, None, None, None],
+        ["Region", "Revenue", "Revenue", None],
+        ["North", 120_000.0, 118_000.0, 2025],
+        ["South", 98_250.0, 101_400.0, 2025],
+    ]
+    pd.DataFrame(rows).to_excel(
+        path, sheet_name="Summary", header=False, index=False, engine="openpyxl"
+    )
+    return path

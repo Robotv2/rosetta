@@ -48,6 +48,25 @@ def test_workbook_sheet_keeps_column_types(monthly_workbook: Path) -> None:
     assert revenue["revenue"].sum() == pytest.approx(353_750.0)
 
 
+def test_title_lines_above_the_header_are_skipped(comex_workbook: Path) -> None:
+    [table] = read_tables(comex_workbook)
+
+    assert list(table.frame.columns) == ["Region", "Revenue", "Revenue_1", "col_4"]
+    assert table.frame["Region"].tolist() == ["North", "South"]
+    assert table.frame["Revenue"].sum() == pytest.approx(218_250.0)
+    assert pd.api.types.is_integer_dtype(table.frame["col_4"])
+
+
+def test_sheet_without_header_gets_generated_column_names(tmp_path: Path) -> None:
+    path = tmp_path / "raw.xlsx"
+    pd.DataFrame([[1, 2.5], [2, 3.5]]).to_excel(path, header=False, index=False)
+
+    [table] = read_tables(path)
+
+    assert list(table.frame.columns) == ["col_1", "col_2"]
+    assert len(table.frame) == 2
+
+
 def test_unknown_extension_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "notes.pdf"
     path.write_bytes(b"%PDF")
