@@ -10,6 +10,8 @@ _SNIFF_SIZE = 64 * 1024
 _EXCEL_SUFFIXES = {".xlsx", ".xlsm"}
 _HEADER_SEARCH_ROWS = 10
 
+TABLE_SUFFIXES = {".csv", *_EXCEL_SUFFIXES}
+
 
 class UnsupportedFormatError(ValueError):
     pass
