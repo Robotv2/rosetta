@@ -80,3 +80,13 @@ def test_inspect_rejects_unsupported_files(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "Unsupported file type '.zip'" in result.stderr
+
+
+def test_inspect_reports_unreadable_files(tmp_path: Path) -> None:
+    path = tmp_path / "broken.docx"
+    path.write_bytes(b"garbage")
+
+    result = runner.invoke(app, ["inspect", str(path)])
+
+    assert result.exit_code == 1
+    assert "Error: broken.docx could not be read as docx" in result.stderr

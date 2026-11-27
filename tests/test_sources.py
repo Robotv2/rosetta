@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from rosetta.readers import UnsupportedFormatError
+from rosetta.readers import UnreadableFileError, UnsupportedFormatError
 from rosetta.sources import kind_of, load_inputs
 
 
@@ -59,4 +59,21 @@ def test_explicit_unsupported_file_is_rejected(tmp_path: Path) -> None:
     path.write_text("<p>hello</p>")
 
     with pytest.raises(UnsupportedFormatError):
+        load_inputs([path])
+
+
+@pytest.mark.parametrize("name", ["broken.pdf", "broken.docx", "broken.pptx", "broken.xlsx"])
+def test_corrupted_files_are_reported_as_unreadable(tmp_path: Path, name: str) -> None:
+    path = tmp_path / name
+    path.write_bytes(b"garbage")
+
+    with pytest.raises(UnreadableFileError, match=rf"{name} could not be read"):
+        load_inputs([path])
+
+
+def test_empty_csv_is_reported_as_unreadable(tmp_path: Path) -> None:
+    path = tmp_path / "empty.csv"
+    path.write_bytes(b"")
+
+    with pytest.raises(UnreadableFileError, match=r"empty.csv could not be read as a table"):
         load_inputs([path])

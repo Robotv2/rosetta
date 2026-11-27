@@ -7,7 +7,7 @@ from langchain_core.messages.content import ImageContentBlock, create_image_bloc
 from PIL import Image as PILImage
 from PIL import UnidentifiedImageError
 
-from rosetta.readers import UnsupportedFormatError
+from rosetta.readers import UnreadableFileError, UnsupportedFormatError
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
@@ -31,7 +31,7 @@ def read_image(path: Path) -> Image:
             width, height = picture.size
             mime_type = PILImage.MIME[picture.format or ""]
     except (UnidentifiedImageError, KeyError) as error:
-        raise UnsupportedFormatError(f"{path.name} is not a readable image") from error
+        raise UnreadableFileError(f"{path.name} is not a readable image") from error
     return Image(
         name=path.stem, source=path, mime_type=mime_type, width=width, height=height, data=data
     )

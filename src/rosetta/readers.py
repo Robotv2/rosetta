@@ -3,6 +3,7 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 import pandas as pd
 
@@ -13,7 +14,15 @@ _HEADER_SEARCH_ROWS = 10
 TABLE_SUFFIXES = {".csv", *_EXCEL_SUFFIXES}
 
 
-class UnsupportedFormatError(ValueError):
+class InputError(ValueError):
+    pass
+
+
+class UnsupportedFormatError(InputError):
+    pass
+
+
+class UnreadableFileError(InputError):
     pass
 
 
@@ -27,11 +36,14 @@ class Table:
 
 def read_tables(path: Path) -> list[Table]:
     suffix = path.suffix.lower()
-    if suffix == ".csv":
-        return [Table(name=path.stem, source=path, sheet=None, frame=_read_csv(path))]
-    if suffix in _EXCEL_SUFFIXES:
+    if suffix not in TABLE_SUFFIXES:
+        raise UnsupportedFormatError(f"Unsupported file type '{suffix}' for {path.name}")
+    try:
+        if suffix == ".csv":
+            return [Table(name=path.stem, source=path, sheet=None, frame=_read_csv(path))]
         return _read_workbook(path)
-    raise UnsupportedFormatError(f"Unsupported file type '{suffix}' for {path.name}")
+    except (ValueError, BadZipFile) as error:
+        raise UnreadableFileError(f"{path.name} could not be read as a table: {error}") from error
 
 
 def _read_workbook(path: Path) -> list[Table]:

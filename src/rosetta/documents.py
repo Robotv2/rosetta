@@ -1,13 +1,19 @@
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from zipfile import BadZipFile
 
 import docx
 import pptx
+from docx.opc.exceptions import OpcError
 from docx.table import Table as DocxTable
+from pptx.exc import PythonPptxError
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
-from rosetta.readers import UnsupportedFormatError, decode_text
+from rosetta.readers import UnreadableFileError, UnsupportedFormatError, decode_text
+
+_PARSER_ERRORS = (PyPdfError, OpcError, PythonPptxError, BadZipFile, KeyError)
 
 DocumentFormat = Literal["pdf", "docx", "pptx", "md", "txt"]
 
@@ -37,17 +43,26 @@ def read_document(path: Path) -> Document:
     document_format = DOCUMENT_FORMATS.get(path.suffix.lower())
     if document_format is None:
         raise UnsupportedFormatError(f"Unsupported document type '{path.suffix}' for {path.name}")
+    try:
+        pages = _read_pages(path, document_format)
+    except _PARSER_ERRORS as error:
+        raise UnreadableFileError(
+            f"{path.name} could not be read as {document_format}: {error}"
+        ) from error
+    return Document(name=path.stem, source=path, format=document_format, pages=pages)
+
+
+def _read_pages(path: Path, document_format: DocumentFormat) -> list[str]:
     match document_format:
         case "pdf":
-            pages = _pdf_pages(path)
+            return _pdf_pages(path)
         case "docx":
-            pages = [_docx_text(path)]
+            return [_docx_text(path)]
         case "pptx":
-            pages = _pptx_pages(path)
+            return _pptx_pages(path)
         case "md" | "txt":
             text = decode_text(path.read_bytes())
-            pages = [text.replace("\r\n", "\n").strip()]
-    return Document(name=path.stem, source=path, format=document_format, pages=pages)
+            return [text.replace("\r\n", "\n").strip()]
 
 
 def _pdf_pages(path: Path) -> list[str]:

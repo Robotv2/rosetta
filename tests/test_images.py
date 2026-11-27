@@ -5,7 +5,7 @@ import pytest
 from PIL import Image as PILImage
 
 from rosetta.images import read_image, to_content_block
-from rosetta.readers import UnsupportedFormatError
+from rosetta.readers import UnreadableFileError, UnsupportedFormatError
 
 
 def test_png_is_measured(chart_png: Path) -> None:
@@ -43,7 +43,7 @@ def test_corrupted_image_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "broken.png"
     path.write_bytes(b"not an image")
 
-    with pytest.raises(UnsupportedFormatError, match=r"broken.png is not a readable image"):
+    with pytest.raises(UnreadableFileError, match=r"broken.png is not a readable image"):
         read_image(path)
 
 

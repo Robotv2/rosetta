@@ -14,7 +14,7 @@ from rosetta.profiling import (
     profile_image,
     profile_table,
 )
-from rosetta.readers import UnsupportedFormatError
+from rosetta.readers import InputError
 from rosetta.sources import load_inputs
 
 app = typer.Typer(
@@ -44,7 +44,7 @@ def inspect(
     """Describe the tables, documents and images found in files or directories."""
     try:
         inputs = load_inputs(paths)
-    except UnsupportedFormatError as error:
+    except InputError as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
     tables = [profile_table(table, sample_rows=sample) for table in inputs.tables]
