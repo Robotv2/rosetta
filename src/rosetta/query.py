@@ -62,7 +62,7 @@ class TableQuery(BaseModel):
 
 def run_query(catalog: TableCatalog, query: TableQuery) -> pd.DataFrame:
     frame = catalog.get(query.table).frame
-    _validate(frame, query)
+    validate_query(frame, query)
 
     for condition in query.filters:
         frame = frame[_mask(frame[condition.column], condition)]
@@ -79,7 +79,7 @@ def run_query(catalog: TableCatalog, query: TableQuery) -> pd.DataFrame:
     return frame.reset_index(drop=True)
 
 
-def _validate(frame: pd.DataFrame, query: TableQuery) -> None:
+def validate_query(frame: pd.DataFrame, query: TableQuery) -> None:
     referenced = [condition.column for condition in query.filters]
     referenced += query.group_by + query.columns
     referenced += [aggregation.column for aggregation in query.aggregations]

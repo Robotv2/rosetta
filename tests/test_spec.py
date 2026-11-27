@@ -3,7 +3,15 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from rosetta.spec import DocumentInput, ImageInput, TableInput, TransformationSpec
+from rosetta.profiling import logical_type
+from rosetta.spec import (
+    ColumnContract,
+    DocumentInput,
+    ImageInput,
+    TableInput,
+    TransformationSpec,
+    empty_frame,
+)
 
 
 def test_valid_spec_parses_each_input_kind(spec_payload: dict[str, Any]) -> None:
@@ -61,3 +69,44 @@ def test_output_needs_at_least_one_section(spec_payload: dict[str, Any]) -> None
 
     with pytest.raises(ValidationError, match="sections"):
         TransformationSpec.model_validate(spec_payload)
+
+
+def test_metric_columns_are_checked_against_the_contract(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"][0]["query"]["group_by"] = ["country"]
+    spec_payload["metrics"][1]["query"]["aggregations"] = [{"column": "region", "function": "sum"}]
+
+    with pytest.raises(ValidationError) as error:
+        TransformationSpec.model_validate(spec_payload)
+
+    message = str(error.value)
+    assert "Metric 'revenue_by_region': Unknown column(s) ['country'] in 'revenue'" in message
+    assert "Metric 'latest_month': Cannot compute sum of non-numeric column 'region'" in message
+
+
+def test_date_filters_are_checked_against_the_contract(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"][1]["query"]["filters"] = [
+        {"column": "month", "op": "ge", "value": "last year"}
+    ]
+
+    with pytest.raises(ValidationError, match="Column 'month' holds dates"):
+        TransformationSpec.model_validate(spec_payload)
+
+
+def test_table_without_declared_columns_is_not_checked(spec_payload: dict[str, Any]) -> None:
+    spec_payload["inputs"][0]["columns"] = []
+    spec_payload["metrics"][0]["query"]["group_by"] = ["country"]
+
+    TransformationSpec.model_validate(spec_payload)
+
+
+def test_empty_frame_follows_contract_types() -> None:
+    frame = empty_frame(
+        [
+            ColumnContract(name="month", dtype="date"),
+            ColumnContract(name="units", dtype="integer"),
+            ColumnContract(name="active", dtype="boolean"),
+        ]
+    )
+
+    assert frame.empty
+    assert [logical_type(frame[name]) for name in frame.columns] == ["date", "integer", "boolean"]

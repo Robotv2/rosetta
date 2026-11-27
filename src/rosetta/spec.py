@@ -1,12 +1,21 @@
 from collections import Counter
 from typing import Annotated, Literal, Self
 
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rosetta.profiling import LogicalType
-from rosetta.query import TableQuery
+from rosetta.query import QueryError, TableQuery, validate_query
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
+
+_PANDAS_DTYPES: dict[LogicalType, str] = {
+    "boolean": "bool",
+    "integer": "int64",
+    "float": "float64",
+    "date": "datetime64[ns]",
+    "string": "object",
+}
 
 
 class _StrictModel(BaseModel):
@@ -77,16 +86,22 @@ class TransformationSpec(_StrictModel):
         problems = _duplicates("input role", [contract.role for contract in self.inputs])
         problems += _duplicates("metric name", [metric.name for metric in self.metrics])
 
-        kinds = {contract.role: contract.kind for contract in self.inputs}
+        contracts = {contract.role: contract for contract in self.inputs}
         for metric in self.metrics:
             role = metric.query.table
-            if role not in kinds:
+            contract = contracts.get(role)
+            if contract is None:
                 problems.append(f"Metric '{metric.name}' reads unknown input '{role}'")
-            elif kinds[role] != "table":
+            elif not isinstance(contract, TableInput):
                 problems.append(
-                    f"Metric '{metric.name}' reads '{role}', a {kinds[role]}; "
+                    f"Metric '{metric.name}' reads '{role}', a {contract.kind}; "
                     "metrics can only read tables"
                 )
+            elif contract.columns:
+                try:
+                    validate_query(empty_frame(contract.columns), metric.query)
+                except QueryError as error:
+                    problems.append(f"Metric '{metric.name}': {error}")
 
         metric_names = {metric.name for metric in self.metrics}
         for section in self.output.sections:
@@ -94,9 +109,9 @@ class TransformationSpec(_StrictModel):
                 if name not in metric_names:
                     problems.append(f"Section '{section.title}' uses unknown metric '{name}'")
             for role in section.inputs:
-                if role not in kinds:
+                if role not in contracts:
                     problems.append(f"Section '{section.title}' uses unknown input '{role}'")
-                elif kinds[role] == "table":
+                elif contracts[role].kind == "table":
                     problems.append(
                         f"Section '{section.title}' lists table '{role}' as context; "
                         "tables are used through metrics"
@@ -105,6 +120,13 @@ class TransformationSpec(_StrictModel):
         if problems:
             raise ValueError("\n".join(problems))
         return self
+
+
+def empty_frame(columns: list[ColumnContract]) -> pd.DataFrame:
+    """Zero-row frame typed like the contract, used to check queries without any data."""
+    return pd.DataFrame(
+        {column.name: pd.Series(dtype=_PANDAS_DTYPES[column.dtype]) for column in columns}
+    )
 
 
 def _duplicates(label: str, names: list[str]) -> list[str]:
