@@ -99,10 +99,8 @@ def check(
 
 
 def _render_document(profile: DocumentProfile) -> str:
-    header = (
-        f"{profile.name}  ({profile.source.name}, {profile.pages} pages, "
-        f"{profile.characters} characters)"
-    )
+    pages = "1 page" if profile.pages == 1 else f"{profile.pages} pages"
+    header = f"{profile.name}  ({profile.source.name}, {pages}, {profile.characters} characters)"
     body = profile.excerpt if profile.has_text else "No extractable text, possibly a scan."
     return f"{header}\n  {body}"
 

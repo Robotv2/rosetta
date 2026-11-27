@@ -144,3 +144,9 @@ def test_check_reports_invalid_specs(tmp_path: Path, sales_csv: Path) -> None:
 
     assert result.exit_code == 1
     assert "Error: spec.yaml is not a valid spec:" in result.stderr
+
+
+def test_inspect_uses_singular_for_one_page(memo_docx: Path) -> None:
+    result = runner.invoke(app, ["inspect", str(memo_docx)])
+
+    assert "memo  (memo.docx, 1 page," in result.stdout
