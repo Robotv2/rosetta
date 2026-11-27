@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -36,17 +37,46 @@ def test_inspect_lists_tables_and_columns(monthly_workbook: Path, sales_csv: Pat
 def test_inspect_json_output(sales_csv: Path) -> None:
     result = runner.invoke(app, ["inspect", str(sales_csv), "--json", "--sample", "1"])
 
-    [profile] = json.loads(result.stdout)
+    payload = json.loads(result.stdout)
+    [profile] = payload["tables"]
     assert profile["name"] == "sales"
     assert profile["rows"] == 4
     assert len(profile["sample"]) == 1
+    assert payload["documents"] == payload["images"] == []
+
+
+def test_inspect_describes_documents_and_images(
+    report_pdf: Path, review_pptx: Path, chart_png: Path
+) -> None:
+    result = runner.invoke(app, ["inspect", str(report_pdf), str(review_pptx), str(chart_png)])
+
+    assert result.exit_code == 0
+    assert "report  (report.pdf, 3 pages, 48 characters)" in result.stdout
+    assert "  Quarterly results are up Outlook remains stable" in result.stdout
+    assert "review  (review.pptx, 2 pages," in result.stdout
+    assert "chart  (chart.png, image/png, 64x32," in result.stdout
+
+
+def test_inspect_flags_documents_without_text(
+    make_pdf: Callable[[str, list[str]], Path],
+) -> None:
+    result = runner.invoke(app, ["inspect", str(make_pdf("scan.pdf", ["", ""]))])
+
+    assert "No extractable text, possibly a scan." in result.stdout
+
+
+def test_inspect_accepts_directories(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["inspect", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "No supported files found."
 
 
 def test_inspect_rejects_unsupported_files(tmp_path: Path) -> None:
-    path = tmp_path / "deck.pdf"
-    path.write_bytes(b"%PDF")
+    path = tmp_path / "archive.zip"
+    path.write_bytes(b"PK")
 
     result = runner.invoke(app, ["inspect", str(path)])
 
     assert result.exit_code == 1
-    assert "Unsupported file type '.pdf'" in result.stderr
+    assert "Unsupported file type '.zip'" in result.stderr

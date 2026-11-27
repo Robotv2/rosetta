@@ -6,11 +6,14 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel
 
+from rosetta.documents import Document, DocumentFormat
+from rosetta.images import Image
 from rosetta.readers import Table
 
 LogicalType = Literal["boolean", "integer", "float", "date", "string"]
 
 _EXAMPLE_COUNT = 3
+_EXCERPT_LENGTH = 300
 
 
 class ColumnProfile(BaseModel):
@@ -31,6 +34,52 @@ class TableProfile(BaseModel):
     rows: int
     columns: list[ColumnProfile]
     sample: list[dict[str, str]]
+
+
+class DocumentProfile(BaseModel):
+    name: str
+    source: Path
+    format: DocumentFormat
+    pages: int
+    characters: int
+    has_text: bool
+    excerpt: str
+
+
+class ImageProfile(BaseModel):
+    name: str
+    source: Path
+    mime_type: str
+    width: int
+    height: int
+    size_bytes: int
+
+
+def profile_document(document: Document) -> DocumentProfile:
+    text = document.text
+    excerpt = " ".join(text[: _EXCERPT_LENGTH + 1].split())
+    if len(text) > _EXCERPT_LENGTH:
+        excerpt = excerpt[:_EXCERPT_LENGTH].rstrip() + "..."
+    return DocumentProfile(
+        name=document.name,
+        source=document.source,
+        format=document.format,
+        pages=len(document.pages),
+        characters=len(text),
+        has_text=bool(text.strip()),
+        excerpt=excerpt,
+    )
+
+
+def profile_image(image: Image) -> ImageProfile:
+    return ImageProfile(
+        name=image.name,
+        source=image.source,
+        mime_type=image.mime_type,
+        width=image.width,
+        height=image.height,
+        size_bytes=len(image.data),
+    )
 
 
 def profile_table(table: Table, sample_rows: int = 5) -> TableProfile:

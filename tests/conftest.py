@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import docx
@@ -45,10 +46,18 @@ def build_pdf(pages: list[str]) -> bytes:
 
 
 @pytest.fixture
-def report_pdf(tmp_path: Path) -> Path:
-    path = tmp_path / "report.pdf"
-    path.write_bytes(build_pdf(["Quarterly results are up", "", "Outlook remains stable"]))
-    return path
+def make_pdf(tmp_path: Path) -> Callable[[str, list[str]], Path]:
+    def make(name: str, pages: list[str]) -> Path:
+        path = tmp_path / name
+        path.write_bytes(build_pdf(pages))
+        return path
+
+    return make
+
+
+@pytest.fixture
+def report_pdf(make_pdf: Callable[[str, list[str]], Path]) -> Path:
+    return make_pdf("report.pdf", ["Quarterly results are up", "", "Outlook remains stable"])
 
 
 @pytest.fixture
