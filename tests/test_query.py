@@ -1,0 +1,168 @@
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from rosetta.catalog import TableCatalog, UnknownTableError
+from rosetta.query import QueryError, TableQuery, run_query
+from rosetta.readers import Table
+
+
+@pytest.fixture
+def catalog() -> TableCatalog:
+    frame = pd.DataFrame(
+        {
+            "month": pd.to_datetime(
+                ["2026-09-01", "2026-09-01", "2026-10-01", "2026-10-01", "2026-11-01"]
+            ),
+            "region": ["North", "South", "North", "South", "North"],
+            "product": ["Laptop", "Phone", "Laptop", "Tablet", "Phone"],
+            "units": [10, 4, 12, 6, 8],
+            "revenue": [12_000.0, 2_400.0, 14_400.0, 2_700.0, 4_800.0],
+        }
+    )
+    return TableCatalog([Table(name="sales", source=Path("sales.csv"), sheet=None, frame=frame)])
+
+
+def query(catalog: TableCatalog, **fields: Any) -> pd.DataFrame:
+    return run_query(catalog, TableQuery.model_validate({"table": "sales", **fields}))
+
+
+def test_empty_query_returns_the_whole_table(catalog: TableCatalog) -> None:
+    assert len(query(catalog)) == 5
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected_units"),
+    [
+        ({"column": "region", "op": "eq", "value": "South"}, [4, 6]),
+        ({"column": "region", "op": "ne", "value": "North"}, [4, 6]),
+        ({"column": "units", "op": "gt", "value": 8}, [10, 12]),
+        ({"column": "units", "op": "ge", "value": 8}, [10, 12, 8]),
+        ({"column": "revenue", "op": "lt", "value": 2_700}, [4]),
+        ({"column": "revenue", "op": "le", "value": 2_700}, [4, 6]),
+        ({"column": "product", "op": "in", "value": ["Tablet", "Phone"]}, [4, 6, 8]),
+        ({"column": "product", "op": "contains", "value": "lap"}, [10, 12]),
+        ({"column": "month", "op": "ge", "value": "2026-10-01"}, [12, 6, 8]),
+        ({"column": "month", "op": "in", "value": ["2026-11-01"]}, [8]),
+    ],
+)
+def test_filters(
+    catalog: TableCatalog, condition: dict[str, Any], expected_units: list[int]
+) -> None:
+    result = query(catalog, filters=[condition])
+
+    assert result["units"].tolist() == expected_units
+
+
+def test_filters_are_combined_with_and(catalog: TableCatalog) -> None:
+    result = query(
+        catalog,
+        filters=[
+            {"column": "region", "op": "eq", "value": "North"},
+            {"column": "units", "op": "lt", "value": 11},
+        ],
+    )
+
+    assert result["units"].tolist() == [10, 8]
+
+
+def test_grouped_aggregations_sorted_and_limited(catalog: TableCatalog) -> None:
+    result = query(
+        catalog,
+        group_by=["region"],
+        aggregations=[
+            {"column": "revenue", "function": "sum", "alias": "total"},
+            {"column": "product", "function": "nunique"},
+        ],
+        sort_by=["total"],
+        descending=True,
+        limit=1,
+    )
+
+    assert result.to_dict(orient="records") == [
+        {"region": "North", "total": 31_200.0, "product_nunique": 2}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("function", "expected"),
+    [
+        ("sum", 40),
+        ("mean", 8),
+        ("median", 8),
+        ("min", 4),
+        ("max", 12),
+        ("count", 5),
+        ("nunique", 5),
+    ],
+)
+def test_aggregation_without_grouping(catalog: TableCatalog, function: str, expected: int) -> None:
+    result = query(catalog, aggregations=[{"column": "units", "function": function}])
+
+    assert result.to_dict(orient="records") == [{f"units_{function}": expected}]
+
+
+def test_latest_month_with_max_on_dates(catalog: TableCatalog) -> None:
+    result = query(catalog, aggregations=[{"column": "month", "function": "max"}])
+
+    assert result.loc[0, "month_max"] == pd.Timestamp("2026-11-01")
+
+
+def test_column_selection(catalog: TableCatalog) -> None:
+    result = query(catalog, columns=["product", "units"], sort_by=["units"], limit=2)
+
+    assert result.to_dict(orient="records") == [
+        {"product": "Phone", "units": 4},
+        {"product": "Tablet", "units": 6},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"columns": ["price"]}, r"Unknown column\(s\) \['price'\].*Available columns: month"),
+        ({"group_by": ["region"]}, "group_by needs at least one aggregation"),
+        (
+            {"columns": ["region"], "aggregations": [{"column": "units", "function": "sum"}]},
+            "either columns or aggregations",
+        ),
+        (
+            {"aggregations": [{"column": "region", "function": "sum"}]},
+            "Cannot compute sum of non-numeric column 'region'",
+        ),
+        (
+            {
+                "aggregations": [
+                    {"column": "units", "function": "sum", "alias": "x"},
+                    {"column": "revenue", "function": "sum", "alias": "x"},
+                ]
+            },
+            "Aggregation names must be unique",
+        ),
+        (
+            {"aggregations": [{"column": "units", "function": "sum"}], "sort_by": ["units"]},
+            r"Unknown column\(s\) \['units'\]",
+        ),
+        ({"filters": [{"column": "units", "op": "gt", "value": "ten"}]}, "is numeric"),
+        ({"filters": [{"column": "region", "op": "in", "value": "North"}]}, "needs a list"),
+        ({"filters": [{"column": "region", "op": "eq", "value": ["North"]}]}, "single value"),
+        ({"filters": [{"column": "month", "op": "gt", "value": "soon"}]}, "holds dates"),
+    ],
+)
+def test_invalid_queries_explain_the_problem(
+    catalog: TableCatalog, fields: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(QueryError, match=message):
+        query(catalog, **fields)
+
+
+def test_unknown_table(catalog: TableCatalog) -> None:
+    with pytest.raises(UnknownTableError):
+        run_query(catalog, TableQuery(table="orders"))
+
+
+def test_unknown_fields_are_rejected() -> None:
+    with pytest.raises(ValueError, match="where"):
+        TableQuery.model_validate({"table": "sales", "where": "units > 3"})
