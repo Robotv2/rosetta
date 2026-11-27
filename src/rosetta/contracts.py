@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fnmatch import fnmatch
@@ -9,7 +10,13 @@ import pandas as pd
 from rosetta.catalog import TableCatalog
 from rosetta.documents import Document
 from rosetta.images import Image
-from rosetta.profiling import LogicalType, logical_type
+from rosetta.profiling import (
+    DocumentProfile,
+    ImageProfile,
+    LogicalType,
+    TableProfile,
+    logical_type,
+)
 from rosetta.readers import InputError, Table
 from rosetta.sources import InputSet
 from rosetta.spec import ColumnContract, DocumentInput, ImageInput, InputContract, TableInput
@@ -61,6 +68,31 @@ def bind_inputs(contracts: Sequence[InputContract], inputs: InputSet) -> BoundIn
     if violations:
         raise InputContractError(violations)
     return BoundInputs(tables=TableCatalog(tables), documents=documents, images=images)
+
+
+def contract_from_profile(
+    profile: TableProfile | DocumentProfile | ImageProfile, role: str
+) -> InputContract:
+    file_pattern = suggest_file_pattern(profile.source.name)
+    if isinstance(profile, DocumentProfile):
+        return DocumentInput(role=role, kind="document", file_pattern=file_pattern)
+    if isinstance(profile, ImageProfile):
+        return ImageInput(role=role, kind="image", file_pattern=file_pattern)
+    return TableInput(
+        role=role,
+        kind="table",
+        file_pattern=file_pattern,
+        sheet=profile.sheet,
+        columns=[
+            ColumnContract(name=column.name, dtype=column.dtype) for column in profile.columns
+        ],
+    )
+
+
+def suggest_file_pattern(file_name: str) -> str:
+    """Replace runs of digits (dates, versions, counters) so the pattern matches future files."""
+    path = Path(file_name)
+    return re.sub(r"\d+(?:[-_. ]*\d+)*", "*", path.stem) + path.suffix.lower()
 
 
 def _matches(contract: InputContract, path: Path) -> bool:

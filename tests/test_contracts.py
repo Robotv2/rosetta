@@ -5,9 +5,15 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from rosetta.contracts import InputContractError, bind_inputs
+from rosetta.contracts import (
+    InputContractError,
+    bind_inputs,
+    contract_from_profile,
+    suggest_file_pattern,
+)
+from rosetta.profiling import profile_document, profile_image, profile_table
 from rosetta.sources import load_inputs
-from rosetta.spec import TransformationSpec
+from rosetta.spec import TableInput, TransformationSpec
 
 
 @pytest.fixture
@@ -121,3 +127,45 @@ def test_unparseable_dates_are_a_violation(spec_payload: dict[str, Any], tmp_pat
         bind_inputs(spec.inputs[:1], load_inputs([path]))
 
     assert error.value.violations == ["revenue: column 'month' is string, expected date"]
+
+
+@pytest.mark.parametrize(
+    ("file_name", "pattern"),
+    [
+        ("ventes_2026_10.xlsx", "ventes_*.xlsx"),
+        ("Report-2026-11-30.PDF", "Report-*.pdf"),
+        ("deck v3 final.pptx", "deck v* final.pptx"),
+        ("memo.docx", "memo.docx"),
+    ],
+)
+def test_suggest_file_pattern(file_name: str, pattern: str) -> None:
+    assert suggest_file_pattern(file_name) == pattern
+
+
+def test_contracts_from_profiles_bind_back_to_their_inputs(
+    tmp_path: Path, monthly_workbook: Path, report_pdf: Path, chart_png: Path
+) -> None:
+    workbook = Path(shutil.copy(monthly_workbook, tmp_path / "monthly_2026_11.xlsx"))
+    inputs = load_inputs([workbook, report_pdf, chart_png])
+
+    contracts = [
+        contract_from_profile(profile_table(inputs.tables[0]), "revenue"),
+        contract_from_profile(profile_document(inputs.documents[0]), "report"),
+        contract_from_profile(profile_image(inputs.images[0]), "chart"),
+    ]
+
+    table_contract = contracts[0]
+    assert isinstance(table_contract, TableInput)
+    assert (table_contract.file_pattern, table_contract.sheet) == ("monthly_*.xlsx", "Revenue")
+    assert [(c.name, c.dtype) for c in table_contract.columns] == [
+        ("month", "date"),
+        ("region", "string"),
+        ("revenue", "integer"),
+    ]
+    assert [contract.kind for contract in contracts] == ["table", "document", "image"]
+
+    bound = bind_inputs(contracts, inputs)
+
+    assert bound.tables.names() == ["revenue"]
+    assert list(bound.documents) == ["report"]
+    assert list(bound.images) == ["chart"]
