@@ -1,8 +1,10 @@
 from collections import Counter
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from rosetta.profiling import LogicalType
 from rosetta.query import QueryError, TableQuery, validate_query
@@ -120,6 +122,42 @@ class TransformationSpec(_StrictModel):
         if problems:
             raise ValueError("\n".join(problems))
         return self
+
+
+class SpecError(ValueError):
+    pass
+
+
+def save_spec(spec: TransformationSpec, path: Path) -> None:
+    payload = {
+        "spec_version": spec.spec_version,
+        **spec.model_dump(mode="json", exclude_defaults=True),
+    }
+    path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def load_spec(path: Path) -> TransformationSpec:
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise SpecError(f"{path.name} is not valid YAML: {error}") from error
+    if not isinstance(payload, dict):
+        raise SpecError(f"{path.name} must contain a YAML mapping")
+    try:
+        return TransformationSpec.model_validate(payload)
+    except ValidationError as error:
+        raise SpecError(f"{path.name} is not a valid spec:\n{_describe(error)}") from error
+
+
+def _describe(error: ValidationError) -> str:
+    lines: list[str] = []
+    for item in error.errors():
+        message = item["msg"].removeprefix("Value error, ")
+        location = ".".join(str(part) for part in item["loc"])
+        lines.extend(
+            f"- {location}: {line}" if location else f"- {line}" for line in message.splitlines()
+        )
+    return "\n".join(lines)
 
 
 def empty_frame(columns: list[ColumnContract]) -> pd.DataFrame:
