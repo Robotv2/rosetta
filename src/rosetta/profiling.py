@@ -19,8 +19,8 @@ class ColumnProfile(BaseModel):
     non_null: int
     unique: int
     examples: list[str]
-    minimum: float | str | None = None
-    maximum: float | str | None = None
+    minimum: int | float | str | None = None
+    maximum: int | float | str | None = None
     mean: float | None = None
 
 
@@ -60,7 +60,11 @@ def profile_column(name: str, values: pd.Series) -> ColumnProfile:
     )
     if present.empty:
         return profile
-    if dtype in ("integer", "float"):
+    if dtype == "integer":
+        profile.minimum = int(present.min())
+        profile.maximum = int(present.max())
+        profile.mean = round(float(present.mean()), 4)
+    elif dtype == "float":
         profile.minimum = float(present.min())
         profile.maximum = float(present.max())
         profile.mean = round(float(present.mean()), 4)

@@ -33,6 +33,14 @@ def test_numeric_column_profile_has_statistics() -> None:
     assert (profile.minimum, profile.maximum, profile.mean) == (10.0, 30.0, 22.5)
 
 
+def test_integer_column_bounds_stay_integers() -> None:
+    profile = profile_column("units", pd.Series([3, 12, 7]))
+
+    assert profile.minimum == 3
+    assert isinstance(profile.minimum, int)
+    assert profile.model_dump_json().count(".0") == 0
+
+
 def test_date_column_profile_has_iso_bounds() -> None:
     profile = profile_column("month", pd.Series(pd.to_datetime(["2026-10-01", "2026-09-01"])))
 
