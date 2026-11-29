@@ -6,6 +6,7 @@ import pandas as pd
 import typer
 
 from rosetta import __version__
+from rosetta.assemble import build_document
 from rosetta.contracts import bind_inputs
 from rosetta.formatting import format_value
 from rosetta.metrics import evaluate_metrics, scalar
@@ -20,6 +21,7 @@ from rosetta.profiling import (
 )
 from rosetta.profiling import format_value as format_raw
 from rosetta.readers import InputError
+from rosetta.renderers import render as render_document
 from rosetta.sources import load_inputs
 from rosetta.spec import Metric, OutputSpec, load_spec
 
@@ -110,6 +112,39 @@ def check(
             result = results[metric.name].to_csv(index=False, lineterminator="\n").rstrip("\n")
             lines += ["", title, result]
     typer.echo("\n".join(lines))
+
+
+@app.command()
+def render(
+    spec_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Spec file.")],
+    paths: Annotated[list[Path], typer.Argument(exists=True, help="Input files or folders.")],
+    output: Annotated[Path, typer.Option("--output", "-o", dir_okay=False, help="File to write.")],
+    output_format: Annotated[
+        str | None, typer.Option("--format", help="Overrides the spec format, e.g. markdown.")
+    ] = None,
+) -> None:
+    """Build the output from the inputs without calling a model; text slots get a marker."""
+    try:
+        spec = load_spec(spec_path)
+        chosen = output_format or spec.output.format
+        template = _template_path(spec.output, spec_path, chosen)
+        bound = bind_inputs(spec.inputs, load_inputs(paths))
+        document = build_document(spec, bound, evaluate_metrics(spec.metrics, bound.tables))
+        render_document(document, chosen, output, template)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"Wrote {output}")
+
+
+def _template_path(output: OutputSpec, spec_path: Path, chosen_format: str) -> Path | None:
+    # A pptx template is meaningless when the same spec is rendered to another format.
+    if output.template is None or chosen_format != output.format:
+        return None
+    path = spec_path.parent / output.template
+    if not path.is_file():
+        raise ValueError(f"Template '{output.template}' not found next to {spec_path.name}")
+    return path
 
 
 def _display_value(metric: Metric, result: pd.DataFrame, output: OutputSpec) -> str:

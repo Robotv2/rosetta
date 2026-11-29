@@ -3,6 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pptx
 import pytest
 from typer.testing import CliRunner
 
@@ -195,3 +196,77 @@ def test_inspect_uses_singular_for_one_page(memo_docx: Path) -> None:
     result = runner.invoke(app, ["inspect", str(memo_docx)])
 
     assert "memo  (memo.docx, 1 page," in result.stdout
+
+
+@pytest.fixture
+def run_inputs(monthly_workbook: Path, memo_docx: Path, chart_png: Path) -> list[str]:
+    return [str(monthly_workbook), str(memo_docx), str(chart_png)]
+
+
+def test_render_markdown(tmp_path: Path, spec_file: Path, run_inputs: list[str]) -> None:
+    out = tmp_path / "review.md"
+
+    result = runner.invoke(app, ["render", str(spec_file), *run_inputs, "-o", str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == f"Wrote {out}"
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("# Business review\n\n## Overview\n\n- **Latest month**: 2026-11-01\n")
+    assert "| region | total |" in text
+    assert "![chart.png](review_assets/visual.png)" in text
+    assert text.endswith("[summary]\n")
+
+
+def test_render_pptx_from_a_template(
+    tmp_path: Path, spec_payload: dict[str, Any], run_inputs: list[str], review_template: Path
+) -> None:
+    spec_payload["output"].update({"format": "pptx", "template": review_template.name})
+    targets = ["KPI 1", "Regions", "Trend", "Visual", "Comment"]
+    for slot, target in zip(spec_payload["output"]["pages"][0]["slots"], targets, strict=True):
+        slot["target"] = f"shape:{target}"
+    spec = review_template.parent / "spec.yaml"
+    save_spec(TransformationSpec.model_validate(spec_payload), spec)
+    out = tmp_path / "review.pptx"
+
+    result = runner.invoke(app, ["render", str(spec), *run_inputs, "-o", str(out)])
+
+    assert result.exit_code == 0, result.output
+    shapes = {shape.name: shape for shape in pptx.Presentation(str(out)).slides[0].shapes}
+    assert shapes["KPI 1"].text_frame.text == "2026-11-01"
+    assert shapes["Comment"].text_frame.text == "[summary]"
+    assert [cell.text for cell in shapes["Regions"].table.rows[1].cells] == ["North", "255500"]
+
+    markdown = tmp_path / "review.md"
+    result = runner.invoke(
+        app, ["render", str(spec), *run_inputs, "-o", str(markdown), "--format", "markdown"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "- **Latest month**: 2026-11-01" in markdown.read_text(encoding="utf-8")
+
+
+def test_render_reports_a_missing_template(
+    tmp_path: Path, spec_payload: dict[str, Any], run_inputs: list[str]
+) -> None:
+    spec_payload["output"].update({"format": "pptx", "template": "missing.pptx"})
+    for index, slot in enumerate(spec_payload["output"]["pages"][0]["slots"]):
+        slot["target"] = f"shape:Box {index}"
+    spec = tmp_path / "spec.yaml"
+    save_spec(TransformationSpec.model_validate(spec_payload), spec)
+
+    result = runner.invoke(app, ["render", str(spec), *run_inputs, "-o", str(tmp_path / "o.pptx")])
+
+    assert result.exit_code == 1
+    assert "Error: Template 'missing.pptx' not found next to spec.yaml" in result.stderr
+
+
+def test_render_rejects_unknown_formats(
+    tmp_path: Path, spec_file: Path, run_inputs: list[str]
+) -> None:
+    out = tmp_path / "review.odt"
+
+    result = runner.invoke(
+        app, ["render", str(spec_file), *run_inputs, "-o", str(out), "--format", "odt"]
+    )
+
+    assert result.exit_code == 1
+    assert "Unknown output format 'odt'. Available formats: markdown, pptx" in result.stderr
