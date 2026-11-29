@@ -6,6 +6,7 @@ import pandas as pd
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from rosetta.formatting import ValueFormat
 from rosetta.profiling import LogicalType
 from rosetta.query import QueryError, TableQuery, validate_query
 
@@ -64,11 +65,16 @@ class Metric(_StrictModel):
     description: str = ""
     query: TableQuery | None = None
     formula: Formula | None = None
+    format: ValueFormat | None = Field(
+        default=None, description="Display format of a single value, e.g. percent_signed."
+    )
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
         if (self.query is None) == (self.formula is None):
             raise ValueError(f"Metric '{self.name}' needs exactly one of 'query' or 'formula'")
+        if self.format is not None and not self.is_scalar:
+            raise ValueError(f"Metric '{self.name}': a format only applies to a single value")
         return self
 
     @property
@@ -117,6 +123,7 @@ class Section(_StrictModel):
 class OutputSpec(_StrictModel):
     format: Literal["markdown"] = "markdown"
     language: str = "en"
+    currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     tone: str = ""
     sections: list[Section] = Field(min_length=1)
 

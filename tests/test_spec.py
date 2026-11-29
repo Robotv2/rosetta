@@ -201,3 +201,10 @@ def test_formulas_are_ordered_after_their_operands() -> None:
     ]
 
     assert [metric.name for metric in ordered_metrics(metrics)] == ["x", "y", "ratio_x", "change"]
+
+
+def test_format_on_a_table_metric_is_rejected(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"][0]["format"] = "number"
+
+    with pytest.raises(ValidationError, match="a format only applies to a single value"):
+        TransformationSpec.model_validate(spec_payload)
