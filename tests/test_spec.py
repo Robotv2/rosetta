@@ -7,10 +7,13 @@ from rosetta.profiling import logical_type
 from rosetta.spec import (
     ColumnContract,
     DocumentInput,
+    Formula,
     ImageInput,
+    Metric,
     TableInput,
     TransformationSpec,
     empty_frame,
+    ordered_metrics,
 )
 
 
@@ -110,3 +113,91 @@ def test_empty_frame_follows_contract_types() -> None:
 
     assert frame.empty
     assert [logical_type(frame[name]) for name in frame.columns] == ["date", "integer", "boolean"]
+
+
+def _latest_revenue(name: str, selector: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "query": {
+            "table": "revenue",
+            "filters": [{"column": "month", "op": "eq", "value": selector}],
+            "aggregations": [{"column": "revenue", "function": "sum"}],
+        },
+    }
+
+
+def test_formula_metrics_reference_scalar_metrics(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"] += [
+        _latest_revenue("revenue_latest", "@latest"),
+        _latest_revenue("revenue_previous", "@previous"),
+        {
+            "name": "revenue_change",
+            "formula": {"op": "pct_change", "value": "revenue_latest", "base": "revenue_previous"},
+        },
+    ]
+
+    spec = TransformationSpec.model_validate(spec_payload)
+
+    assert [metric.is_scalar for metric in spec.metrics] == [False, True, True, True, True]
+
+
+@pytest.mark.parametrize(
+    ("metric", "message"),
+    [
+        ({"name": "nothing"}, "needs exactly one of 'query' or 'formula'"),
+        (
+            {
+                "name": "both",
+                "query": {"table": "revenue"},
+                "formula": {"op": "ratio", "value": "a", "base": "b"},
+            },
+            "needs exactly one of 'query' or 'formula'",
+        ),
+        (
+            {
+                "name": "change",
+                "formula": {"op": "ratio", "value": "latest_month", "base": "margin"},
+            },
+            "Metric 'change' uses unknown metric 'margin'",
+        ),
+        (
+            {
+                "name": "change",
+                "formula": {
+                    "op": "difference",
+                    "value": "revenue_by_region",
+                    "base": "latest_month",
+                },
+            },
+            "Metric 'change' uses 'revenue_by_region', which is not a single value",
+        ),
+    ],
+)
+def test_invalid_metric_sources(
+    spec_payload: dict[str, Any], metric: dict[str, Any], message: str
+) -> None:
+    spec_payload["metrics"].append(metric)
+
+    with pytest.raises(ValidationError, match=message):
+        TransformationSpec.model_validate(spec_payload)
+
+
+def test_formula_cycles_are_rejected(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"] += [
+        {"name": "a", "formula": {"op": "ratio", "value": "b", "base": "latest_month"}},
+        {"name": "b", "formula": {"op": "ratio", "value": "a", "base": "latest_month"}},
+    ]
+
+    with pytest.raises(ValidationError, match="Metrics form a cycle: a -> b -> a"):
+        TransformationSpec.model_validate(spec_payload)
+
+
+def test_formulas_are_ordered_after_their_operands() -> None:
+    metrics = [
+        Metric(name="change", formula=Formula(op="difference", value="ratio_x", base="x")),
+        Metric(name="ratio_x", formula=Formula(op="ratio", value="x", base="y")),
+        Metric.model_validate(_latest_revenue("x", "@latest")),
+        Metric.model_validate(_latest_revenue("y", "@previous")),
+    ]
+
+    assert [metric.name for metric in ordered_metrics(metrics)] == ["x", "y", "ratio_x", "change"]

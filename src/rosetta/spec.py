@@ -53,10 +53,56 @@ class ImageInput(_InputContractBase):
 InputContract = Annotated[TableInput | DocumentInput | ImageInput, Field(discriminator="kind")]
 
 
+class Formula(_StrictModel):
+    op: Literal["pct_change", "difference", "ratio"]
+    value: Identifier = Field(description="Name of a scalar metric.")
+    base: Identifier = Field(description="Name of the scalar metric compared against.")
+
+
 class Metric(_StrictModel):
     name: Identifier
     description: str = ""
-    query: TableQuery
+    query: TableQuery | None = None
+    formula: Formula | None = None
+
+    @model_validator(mode="after")
+    def _check_source(self) -> Self:
+        if (self.query is None) == (self.formula is None):
+            raise ValueError(f"Metric '{self.name}' needs exactly one of 'query' or 'formula'")
+        return self
+
+    @property
+    def is_scalar(self) -> bool:
+        if self.query is None:
+            return True
+        return len(self.query.aggregations) == 1 and not self.query.group_by
+
+
+def ordered_metrics(metrics: list[Metric]) -> list[Metric]:
+    """Order metrics so that every formula comes after the metrics it reads."""
+    by_name = {metric.name: metric for metric in metrics}
+    ordered: list[Metric] = []
+    done: set[str] = set()
+    visiting: list[str] = []
+
+    def visit(metric: Metric) -> None:
+        if metric.name in done:
+            return
+        if metric.name in visiting:
+            cycle = " -> ".join([*visiting[visiting.index(metric.name) :], metric.name])
+            raise ValueError(f"Metrics form a cycle: {cycle}")
+        visiting.append(metric.name)
+        if metric.formula is not None:
+            for name in (metric.formula.value, metric.formula.base):
+                if name in by_name:
+                    visit(by_name[name])
+        visiting.pop()
+        done.add(metric.name)
+        ordered.append(metric)
+
+    for metric in metrics:
+        visit(metric)
+    return ordered
 
 
 class Section(_StrictModel):
@@ -89,7 +135,18 @@ class TransformationSpec(_StrictModel):
         problems += _duplicates("metric name", [metric.name for metric in self.metrics])
 
         contracts = {contract.role: contract for contract in self.inputs}
+        metrics = {metric.name: metric for metric in self.metrics}
         for metric in self.metrics:
+            if metric.formula is not None:
+                for operand in (metric.formula.value, metric.formula.base):
+                    if operand not in metrics:
+                        problems.append(f"Metric '{metric.name}' uses unknown metric '{operand}'")
+                    elif not metrics[operand].is_scalar:
+                        problems.append(
+                            f"Metric '{metric.name}' uses '{operand}', which is not a single value"
+                        )
+                continue
+            assert metric.query is not None
             role = metric.query.table
             contract = contracts.get(role)
             if contract is None:
@@ -104,8 +161,12 @@ class TransformationSpec(_StrictModel):
                     validate_query(empty_frame(contract.columns), metric.query)
                 except QueryError as error:
                     problems.append(f"Metric '{metric.name}': {error}")
+        try:
+            ordered_metrics(self.metrics)
+        except ValueError as error:
+            problems.append(str(error))
 
-        metric_names = {metric.name for metric in self.metrics}
+        metric_names = set(metrics)
         for section in self.output.sections:
             for name in section.metrics:
                 if name not in metric_names:
