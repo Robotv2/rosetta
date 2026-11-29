@@ -19,6 +19,7 @@ dependencies = [
     "python-pptx>=1.0",
     "pillow>=11.0",
     "pyyaml>=6.0",
+    "babel>=2.14",
 ]
 
 [project.optional-dependencies]
