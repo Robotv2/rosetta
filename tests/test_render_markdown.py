@@ -66,3 +66,14 @@ def test_unknown_format_lists_available_ones(
         RenderError, match=r"Unknown output format 'odt'\. Available formats: markdown"
     ):
         render(sample_document, "odt", tmp_path / "out.odt")
+
+
+def test_page_title_repeating_the_document_title_is_skipped(tmp_path: Path) -> None:
+    document = OutputDocument(
+        "Review", "en", [Page("Review", [TableBlock(slot="t", columns=["a"], rows=[["1"]])])]
+    )
+    path = tmp_path / "review.md"
+
+    render(document, "markdown", path)
+
+    assert path.read_text(encoding="utf-8").startswith("# Review\n\n| a |")

@@ -23,7 +23,7 @@ class MarkdownRenderer:
         assets = path.parent / f"{path.stem}_assets"
         chunks = [f"# {document.title}"]
         for page in document.pages:
-            if page.title:
+            if page.title and page.title != document.title:
                 chunks.append(f"## {page.title}")
             for is_value, group in groupby(
                 page.blocks, key=lambda block: isinstance(block, ValueBlock)
