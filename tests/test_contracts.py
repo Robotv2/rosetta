@@ -4,6 +4,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from conftest import text_only_output
 
 from rosetta.contracts import (
     InputContractError,
@@ -104,7 +105,7 @@ def test_csv_dates_and_codes_are_converted(spec_payload: dict[str, Any], tmp_pat
             ],
         }
     ]
-    spec_payload["output"]["sections"][0]["inputs"] = []
+    spec_payload["output"] = text_only_output()
     spec = TransformationSpec.model_validate(spec_payload)
     path = tmp_path / "revenue.csv"
     path.write_text("month,region,revenue\n2026-11-01,75,10\n2026-12-01,13,12\n", encoding="utf-8")

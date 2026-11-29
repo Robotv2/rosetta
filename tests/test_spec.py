@@ -21,7 +21,14 @@ def test_valid_spec_parses_each_input_kind(spec_payload: dict[str, Any]) -> None
     spec = TransformationSpec.model_validate(spec_payload)
 
     assert [type(contract) for contract in spec.inputs] == [TableInput, DocumentInput, ImageInput]
-    assert spec.spec_version == 1
+    assert spec.spec_version == 2
+    assert [slot.kind for slot in spec.output.slots] == [
+        "value",
+        "table",
+        "chart",
+        "image",
+        "text",
+    ]
     assert spec.metrics[0].query.table == "revenue"
 
 
@@ -40,9 +47,27 @@ def test_roles_must_be_identifiers(spec_payload: dict[str, Any]) -> None:
 
 
 def test_unknown_spec_version_is_rejected(spec_payload: dict[str, Any]) -> None:
-    spec_payload["spec_version"] = 2
+    spec_payload["spec_version"] = 3
 
     with pytest.raises(ValidationError, match="spec_version"):
+        TransformationSpec.model_validate(spec_payload)
+
+
+@pytest.mark.parametrize("change", ["version", "sections"])
+def test_version_1_specs_explain_the_migration(spec_payload: dict[str, Any], change: str) -> None:
+    if change == "version":
+        spec_payload["spec_version"] = 1
+    else:
+        spec_payload["output"] = {"sections": [{"title": "Overview", "instructions": "x"}]}
+
+    with pytest.raises(ValidationError, match=r"replace output.sections with output.pages"):
+        TransformationSpec.model_validate(spec_payload)
+
+
+def test_slot_kind_selects_its_fields(spec_payload: dict[str, Any]) -> None:
+    spec_payload["output"]["pages"][0]["slots"][0]["instructions"] = "Not for a value"
+
+    with pytest.raises(ValidationError, match="instructions"):
         TransformationSpec.model_validate(spec_payload)
 
 
@@ -51,8 +76,6 @@ def test_every_reference_problem_is_reported(spec_payload: dict[str, Any]) -> No
     spec_payload["metrics"].append(dict(spec_payload["metrics"][1]))
     spec_payload["metrics"].append({"name": "orders", "query": {"table": "orders"}})
     spec_payload["metrics"].append({"name": "from_memo", "query": {"table": "memo"}})
-    spec_payload["output"]["sections"][0]["metrics"].append("margin")
-    spec_payload["output"]["sections"][0]["inputs"] += ["appendix", "revenue"]
 
     with pytest.raises(ValidationError) as error:
         TransformationSpec.model_validate(spec_payload)
@@ -62,15 +85,12 @@ def test_every_reference_problem_is_reported(spec_payload: dict[str, Any]) -> No
     assert "Duplicate metric name 'latest_month'" in message
     assert "Metric 'orders' reads unknown input 'orders'" in message
     assert "Metric 'from_memo' reads 'memo', a document; metrics can only read tables" in message
-    assert "Section 'Overview' uses unknown metric 'margin'" in message
-    assert "Section 'Overview' uses unknown input 'appendix'" in message
-    assert "Section 'Overview' lists table 'revenue' as context" in message
 
 
-def test_output_needs_at_least_one_section(spec_payload: dict[str, Any]) -> None:
-    spec_payload["output"]["sections"] = []
+def test_output_needs_at_least_one_page(spec_payload: dict[str, Any]) -> None:
+    spec_payload["output"]["pages"] = []
 
-    with pytest.raises(ValidationError, match="sections"):
+    with pytest.raises(ValidationError, match="pages"):
         TransformationSpec.model_validate(spec_payload)
 
 

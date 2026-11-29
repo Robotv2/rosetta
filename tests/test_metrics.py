@@ -4,6 +4,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from conftest import text_only_output
 
 from rosetta.contracts import bind_inputs
 from rosetta.metrics import evaluate_metrics, scalar
@@ -30,7 +31,7 @@ def test_metrics_are_computed_on_bound_tables(
 
 def test_failing_metric_is_named(spec_payload: dict[str, Any], sales_csv: Path) -> None:
     spec_payload["inputs"] = [{"role": "revenue", "kind": "table", "file_pattern": "*.csv"}]
-    spec_payload["output"]["sections"][0]["inputs"] = []
+    spec_payload["output"] = text_only_output()
     spec = TransformationSpec.model_validate(spec_payload)
     bound = bind_inputs(spec.inputs, load_inputs([sales_csv]))
 

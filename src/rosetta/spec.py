@@ -1,6 +1,6 @@
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import pandas as pd
 import yaml
@@ -11,6 +11,7 @@ from rosetta.profiling import LogicalType
 from rosetta.query import QueryError, TableQuery, validate_query
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
+OutputFormat = Literal["markdown", "pptx"]
 
 _PANDAS_DTYPES: dict[LogicalType, str] = {
     "boolean": "bool",
@@ -111,30 +112,97 @@ def ordered_metrics(metrics: list[Metric]) -> list[Metric]:
     return ordered
 
 
-class Section(_StrictModel):
-    title: str
+class _SlotBase(_StrictModel):
+    id: Identifier
+    target: str | None = Field(
+        default=None, description="Location in the template, e.g. 'shape:KPI 1' in a slide."
+    )
+
+
+class ValueSlot(_SlotBase):
+    kind: Literal["value"]
+    metric: str
+    format: ValueFormat | None = Field(default=None, description="Overrides the metric format.")
+    label: str = ""
+
+
+class TextSlot(_SlotBase):
+    kind: Literal["text"]
     instructions: str
     metrics: list[str] = Field(default_factory=list)
     inputs: list[str] = Field(
         default_factory=list, description="Roles of documents or images given as context."
     )
+    max_chars: int | None = Field(default=None, ge=1)
+
+
+class TableSlot(_SlotBase):
+    kind: Literal["table"]
+    metric: str
+    formats: dict[str, ValueFormat] = Field(default_factory=dict)
+
+
+class ChartSlot(_SlotBase):
+    kind: Literal["chart"]
+    metric: str
+    chart: Literal["bar", "line", "pie"] = "bar"
+
+
+class ImageSlot(_SlotBase):
+    kind: Literal["image"]
+    input: str
+
+
+class StaticSlot(_SlotBase):
+    kind: Literal["static"]
+    text: str
+
+
+Slot = Annotated[
+    ValueSlot | TextSlot | TableSlot | ChartSlot | ImageSlot | StaticSlot,
+    Field(discriminator="kind"),
+]
+
+
+class PageSpec(_StrictModel):
+    title: str = ""
+    slots: list[Slot] = Field(min_length=1)
 
 
 class OutputSpec(_StrictModel):
-    format: Literal["markdown"] = "markdown"
+    format: OutputFormat = "markdown"
+    template: str | None = Field(
+        default=None, description="Reference output used as a template, relative to the spec."
+    )
     language: str = "en"
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     tone: str = ""
-    sections: list[Section] = Field(min_length=1)
+    pages: list[PageSpec] = Field(min_length=1)
+
+    @property
+    def slots(self) -> list[Slot]:
+        return [slot for page in self.pages for slot in page.slots]
 
 
 class TransformationSpec(_StrictModel):
-    spec_version: Literal[1] = 1
+    spec_version: Literal[2] = 2
     name: str
     description: str = ""
     inputs: list[InputContract] = Field(min_length=1)
     metrics: list[Metric] = Field(default_factory=list)
     output: OutputSpec
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_version_1(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            output = data.get("output")
+            if data.get("spec_version") == 1 or (isinstance(output, dict) and "sections" in output):
+                raise ValueError(
+                    "spec_version 1 is no longer supported: replace output.sections with "
+                    "output.pages and set spec_version: 2"
+                )
+        return data
 
     @model_validator(mode="after")
     def _check_references(self) -> Self:
@@ -172,20 +240,6 @@ class TransformationSpec(_StrictModel):
             ordered_metrics(self.metrics)
         except ValueError as error:
             problems.append(str(error))
-
-        metric_names = set(metrics)
-        for section in self.output.sections:
-            for name in section.metrics:
-                if name not in metric_names:
-                    problems.append(f"Section '{section.title}' uses unknown metric '{name}'")
-            for role in section.inputs:
-                if role not in contracts:
-                    problems.append(f"Section '{section.title}' uses unknown input '{role}'")
-                elif contracts[role].kind == "table":
-                    problems.append(
-                        f"Section '{section.title}' lists table '{role}' as context; "
-                        "tables are used through metrics"
-                    )
 
         if problems:
             raise ValueError("\n".join(problems))

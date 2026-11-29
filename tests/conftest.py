@@ -198,13 +198,32 @@ def spec_payload() -> dict[str, Any]:
         "output": {
             "language": "en",
             "tone": "factual",
-            "sections": [
+            "pages": [
                 {
                     "title": "Overview",
-                    "instructions": "Summarise revenue by region for the latest month.",
-                    "metrics": ["revenue_by_region", "latest_month"],
-                    "inputs": ["memo", "chart"],
+                    "slots": [
+                        {
+                            "id": "month",
+                            "kind": "value",
+                            "metric": "latest_month",
+                            "label": "Latest month",
+                        },
+                        {"id": "regions", "kind": "table", "metric": "revenue_by_region"},
+                        {"id": "trend", "kind": "chart", "metric": "revenue_by_region"},
+                        {"id": "visual", "kind": "image", "input": "chart"},
+                        {
+                            "id": "summary",
+                            "kind": "text",
+                            "instructions": "Summarise revenue by region for the latest month.",
+                            "metrics": ["revenue_by_region", "latest_month"],
+                            "inputs": ["memo", "chart"],
+                        },
+                    ],
                 }
             ],
         },
     }
+
+
+def text_only_output() -> dict[str, Any]:
+    return {"pages": [{"slots": [{"id": "summary", "kind": "text", "instructions": "Comment."}]}]}

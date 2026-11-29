@@ -18,13 +18,13 @@ def test_spec_survives_a_yaml_round_trip(tmp_path: Path, spec_payload: dict[str,
 
 def test_saved_yaml_is_compact_and_readable(tmp_path: Path, spec_payload: dict[str, Any]) -> None:
     spec_payload["output"]["language"] = "fr"
-    spec_payload["output"]["sections"][0]["title"] = "Synthèse"
+    spec_payload["output"]["pages"][0]["title"] = "Synthèse"
     path = tmp_path / "spec.yaml"
 
     save_spec(TransformationSpec.model_validate(spec_payload), path)
 
     text = path.read_text(encoding="utf-8")
-    assert text.startswith("spec_version: 1\nname: Business review\n")
+    assert text.startswith("spec_version: 2\nname: Business review\n")
     assert "title: Synthèse" in text
     assert "descending: true" in text
     assert "filters" not in text
