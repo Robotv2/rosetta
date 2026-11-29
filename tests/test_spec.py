@@ -228,3 +228,61 @@ def test_format_on_a_table_metric_is_rejected(spec_payload: dict[str, Any]) -> N
 
     with pytest.raises(ValidationError, match="a format only applies to a single value"):
         TransformationSpec.model_validate(spec_payload)
+
+
+def test_every_slot_problem_is_reported(spec_payload: dict[str, Any]) -> None:
+    spec_payload["output"]["pages"].append(
+        {
+            "slots": [
+                {"id": "month", "kind": "static", "text": "Duplicate id"},
+                {"id": "regions_value", "kind": "value", "metric": "revenue_by_region"},
+                {"id": "month_chart", "kind": "chart", "metric": "latest_month"},
+                {"id": "missing", "kind": "table", "metric": "margin"},
+                {"id": "memo_picture", "kind": "image", "input": "memo"},
+                {"id": "logo", "kind": "image", "input": "logo"},
+                {
+                    "id": "notes",
+                    "kind": "text",
+                    "instructions": "Comment.",
+                    "metrics": ["margin"],
+                    "inputs": ["appendix", "revenue"],
+                },
+            ]
+        }
+    )
+
+    with pytest.raises(ValidationError) as error:
+        TransformationSpec.model_validate(spec_payload)
+
+    message = str(error.value)
+    for expected in [
+        "Duplicate slot id 'month'",
+        "Slot 'regions_value' shows 'revenue_by_region', which is not a single value",
+        "Slot 'month_chart' needs a table metric, but 'latest_month' is a single value",
+        "Slot 'missing' uses unknown metric 'margin'",
+        "Slot 'memo_picture' shows 'memo', a document, not an image",
+        "Slot 'logo' uses unknown input 'logo'",
+        "Slot 'notes' uses unknown metric 'margin'",
+        "Slot 'notes' uses unknown input 'appendix'",
+        "Slot 'notes' lists table 'revenue' as context",
+    ]:
+        assert expected in message
+
+
+def test_template_needs_a_target_for_every_slot(spec_payload: dict[str, Any]) -> None:
+    spec_payload["output"]["template"] = "review.pptx"
+    for index, slot in enumerate(spec_payload["output"]["pages"][0]["slots"][1:]):
+        slot["target"] = f"shape:Box {index}"
+
+    with pytest.raises(
+        ValidationError, match="Slot 'month' needs a target because the output uses a template"
+    ):
+        TransformationSpec.model_validate(spec_payload)
+
+
+def test_targets_are_unique_within_a_page(spec_payload: dict[str, Any]) -> None:
+    for slot in spec_payload["output"]["pages"][0]["slots"][:2]:
+        slot["target"] = "shape:KPI"
+
+    with pytest.raises(ValidationError, match="Duplicate target 'shape:KPI'"):
+        TransformationSpec.model_validate(spec_payload)

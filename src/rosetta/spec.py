@@ -241,6 +241,17 @@ class TransformationSpec(_StrictModel):
         except ValueError as error:
             problems.append(str(error))
 
+        problems += _duplicates("slot id", [slot.id for slot in self.output.slots])
+        for page in self.output.pages:
+            targets = [slot.target for slot in page.slots if slot.target is not None]
+            problems += _duplicates("target", targets)
+        for slot in self.output.slots:
+            problems += _slot_problems(slot, metrics, contracts)
+            if self.output.template is not None and slot.target is None:
+                problems.append(
+                    f"Slot '{slot.id}' needs a target because the output uses a template"
+                )
+
         if problems:
             raise ValueError("\n".join(problems))
         return self
@@ -287,6 +298,48 @@ def empty_frame(columns: list[ColumnContract]) -> pd.DataFrame:
     return pd.DataFrame(
         {column.name: pd.Series(dtype=_PANDAS_DTYPES[column.dtype]) for column in columns}
     )
+
+
+def _slot_problems(
+    slot: Slot, metrics: dict[str, Metric], contracts: dict[str, InputContract]
+) -> list[str]:
+    problems: list[str] = []
+    if isinstance(slot, ValueSlot | TableSlot | ChartSlot):
+        metric = metrics.get(slot.metric)
+        if metric is None:
+            problems.append(f"Slot '{slot.id}' uses unknown metric '{slot.metric}'")
+        elif isinstance(slot, ValueSlot) and not metric.is_scalar:
+            problems.append(
+                f"Slot '{slot.id}' shows '{slot.metric}', which is not a single value; "
+                "use a table or chart slot"
+            )
+        elif not isinstance(slot, ValueSlot) and metric.is_scalar:
+            problems.append(
+                f"Slot '{slot.id}' needs a table metric, but '{slot.metric}' is a single value"
+            )
+    elif isinstance(slot, ImageSlot):
+        contract = contracts.get(slot.input)
+        if contract is None:
+            problems.append(f"Slot '{slot.id}' uses unknown input '{slot.input}'")
+        elif contract.kind != "image":
+            problems.append(
+                f"Slot '{slot.id}' shows '{slot.input}', a {contract.kind}, not an image"
+            )
+    elif isinstance(slot, TextSlot):
+        problems += [
+            f"Slot '{slot.id}' uses unknown metric '{name}'"
+            for name in slot.metrics
+            if name not in metrics
+        ]
+        for role in slot.inputs:
+            if role not in contracts:
+                problems.append(f"Slot '{slot.id}' uses unknown input '{role}'")
+            elif contracts[role].kind == "table":
+                problems.append(
+                    f"Slot '{slot.id}' lists table '{role}' as context; "
+                    "tables are used through metrics"
+                )
+    return problems
 
 
 def _duplicates(label: str, names: list[str]) -> list[str]:
