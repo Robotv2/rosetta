@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from rosetta.catalog import TableCatalog, UnknownTableError
-from rosetta.query import QueryError, TableQuery, run_query
+from rosetta.query import QueryError, TableQuery, run_query, validate_query
 from rosetta.readers import Table
 
 
@@ -166,3 +166,67 @@ def test_unknown_table(catalog: TableCatalog) -> None:
 def test_unknown_fields_are_rejected() -> None:
     with pytest.raises(ValueError, match="where"):
         TableQuery.model_validate({"table": "sales", "where": "units > 3"})
+
+
+@pytest.mark.parametrize(
+    ("column", "op", "value", "expected_units"),
+    [
+        ("month", "eq", "@latest", [8]),
+        ("month", "eq", "@previous", [12, 6]),
+        ("month", "eq", "@latest-2", [10, 4]),
+        ("month", "in", ["@latest", "@previous"], [12, 6, 8]),
+        ("month", "lt", "@latest", [10, 4, 12, 6]),
+        ("units", "ge", "@latest", [12]),
+        ("region", "eq", "@latest", [4, 6]),
+    ],
+)
+def test_relative_selectors(
+    catalog: TableCatalog, column: str, op: str, value: Any, expected_units: list[int]
+) -> None:
+    result = query(catalog, filters=[{"column": column, "op": op, "value": value}])
+
+    assert result["units"].tolist() == expected_units
+
+
+def test_selectors_resolve_on_the_whole_column(catalog: TableCatalog) -> None:
+    result = query(
+        catalog,
+        filters=[
+            {"column": "region", "op": "eq", "value": "South"},
+            {"column": "month", "op": "eq", "value": "@latest"},
+        ],
+    )
+
+    assert result.empty
+
+
+def test_selector_beyond_available_values(catalog: TableCatalog) -> None:
+    with pytest.raises(
+        QueryError, match="'month' has 3 distinct values, cannot resolve '@latest-3'"
+    ):
+        query(catalog, filters=[{"column": "month", "op": "eq", "value": "@latest-3"}])
+
+
+@pytest.mark.parametrize("value", ["@last", "@latest+1", ["@latest", "@first"]])
+def test_unknown_selector(catalog: TableCatalog, value: Any) -> None:
+    op = "in" if isinstance(value, list) else "eq"
+
+    with pytest.raises(QueryError, match="Unknown selector"):
+        query(catalog, filters=[{"column": "month", "op": op, "value": value}])
+
+
+def test_selectors_pass_validation_without_data() -> None:
+    frame = pd.DataFrame(
+        {"month": pd.Series(dtype="datetime64[ns]"), "units": pd.Series(dtype="int64")}
+    )
+    selector_query = TableQuery.model_validate(
+        {
+            "table": "sales",
+            "filters": [
+                {"column": "month", "op": "eq", "value": "@previous"},
+                {"column": "units", "op": "le", "value": "@latest"},
+            ],
+        }
+    )
+
+    validate_query(frame, selector_query)

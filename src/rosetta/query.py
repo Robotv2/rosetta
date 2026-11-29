@@ -1,4 +1,5 @@
-from typing import Literal
+import re
+from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +11,7 @@ AggregateFunction = Literal["sum", "mean", "median", "min", "max", "count", "nun
 Scalar = str | int | float | bool
 
 _NUMERIC_FUNCTIONS = {"sum", "mean", "median"}
+_SELECTOR = re.compile(r"^@latest(?:-(\d+))?$")
 
 
 class QueryError(ValueError):
@@ -22,7 +24,11 @@ class Filter(BaseModel):
     column: str
     op: FilterOperator
     value: Scalar | list[Scalar] = Field(
-        description="Compared value. A list for 'in'. Dates as ISO strings (YYYY-MM-DD)."
+        description=(
+            "Compared value. A list for 'in'. Dates as ISO strings (YYYY-MM-DD). "
+            "Relative selectors pick among the column's distinct values: '@latest', "
+            "'@previous', or '@latest-N' for the N-th value before the latest."
+        )
     )
 
 
@@ -64,8 +70,9 @@ def run_query(catalog: TableCatalog, query: TableQuery) -> pd.DataFrame:
     frame = catalog.get(query.table).frame
     validate_query(frame, query)
 
+    original = frame
     for condition in query.filters:
-        frame = frame[_mask(frame[condition.column], condition)]
+        frame = frame[_mask(frame[condition.column], condition, original[condition.column])]
 
     if query.aggregations:
         frame = _aggregate(frame, query)
@@ -123,10 +130,12 @@ def _validate_filter(values: pd.Series, condition: Filter) -> None:
     if condition.op == "in":
         if not isinstance(condition.value, list):
             raise QueryError(f"Filter 'in' on '{condition.column}' needs a list of values")
+        for option in condition.value:
+            _selector_offset(option)
         return
     if isinstance(condition.value, list):
         raise QueryError(f"Filter '{condition.op}' on '{condition.column}' needs a single value")
-    if condition.op == "contains":
+    if condition.op == "contains" or _selector_offset(condition.value) is not None:
         return
     if _is_numeric(values) and not isinstance(condition.value, int | float):
         raise QueryError(f"Column '{condition.column}' is numeric, got {condition.value!r}")
@@ -134,7 +143,30 @@ def _validate_filter(values: pd.Series, condition: Filter) -> None:
         _to_timestamp(condition.value, condition.column)
 
 
-def _mask(values: pd.Series, condition: Filter) -> pd.Series:
+def _selector_offset(value: Scalar) -> int | None:
+    if not isinstance(value, str) or not value.startswith("@"):
+        return None
+    if value == "@previous":
+        return 1
+    match = _SELECTOR.match(value)
+    if match is None:
+        raise QueryError(f"Unknown selector {value!r}; use @latest, @previous or @latest-N")
+    return int(match.group(1) or 0)
+
+
+def _resolve(value: Scalar, reference: pd.Series, column: str, is_date: bool) -> Any:
+    offset = _selector_offset(value)
+    if offset is None:
+        return _to_timestamp(value, column) if is_date else value
+    distinct = sorted(reference.dropna().unique())
+    if offset >= len(distinct):
+        raise QueryError(
+            f"Column '{column}' has {len(distinct)} distinct values, cannot resolve {value!r}"
+        )
+    return distinct[-1 - offset]
+
+
+def _mask(values: pd.Series, condition: Filter, reference: pd.Series) -> pd.Series:
     if condition.op == "contains":
         needle = str(condition.value)
         return values.astype(str).str.contains(needle, case=False, regex=False)
@@ -142,25 +174,28 @@ def _mask(values: pd.Series, condition: Filter) -> pd.Series:
     is_date = pd.api.types.is_datetime64_any_dtype(values)
     if condition.op == "in":
         assert isinstance(condition.value, list)
-        options = [_to_timestamp(v, condition.column) if is_date else v for v in condition.value]
+        options = [_resolve(v, reference, condition.column, is_date) for v in condition.value]
         return values.isin(options)
 
     assert not isinstance(condition.value, list)
-    value = _to_timestamp(condition.value, condition.column) if is_date else condition.value
+    value = _resolve(condition.value, reference, condition.column, is_date)
+    mask: pd.Series
     match condition.op:
         case "eq":
-            return values == value
+            mask = values == value
         case "ne":
-            return values != value
+            mask = values != value
         case "gt":
-            return values > value
+            mask = values > value
         case "ge":
-            return values >= value
+            mask = values >= value
         case "lt":
-            return values < value
+            mask = values < value
         case "le":
-            return values <= value
-    raise QueryError(f"Unsupported operator '{condition.op}'")
+            mask = values <= value
+        case _:
+            raise QueryError(f"Unsupported operator '{condition.op}'")
+    return mask
 
 
 def _aggregate(frame: pd.DataFrame, query: TableQuery) -> pd.DataFrame:
