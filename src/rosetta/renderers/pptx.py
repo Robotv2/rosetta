@@ -1,3 +1,4 @@
+import copy
 import io
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +9,10 @@ from pptx import Presentation
 from pptx.chart.data import CategoryChartData, ChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.oxml.ns import qn
 from pptx.presentation import Presentation as PresentationType
+from pptx.shapes.autoshape import Shape
+from pptx.shapes.base import BaseShape
 from pptx.slide import Slide
 from pptx.text.text import TextFrame
 from pptx.util import Emu, Inches, Length, Pt
@@ -38,6 +42,7 @@ _CONTENT_TOP = Inches(1.5)
 _TILE_HEIGHT = Inches(1.2)
 _ROW_HEIGHT = Inches(0.4)
 _MUTED = RGBColor(0x6B, 0x72, 0x80)
+_EXTRA_RUN_TAGS = {qn("a:r"), qn("a:br"), qn("a:fld")}
 
 
 @dataclass(frozen=True)
@@ -52,8 +57,76 @@ class PptxRenderer:
     suffix = ".pptx"
 
     def render(self, document: OutputDocument, path: Path, template: Path | None = None) -> None:
-        presentation = _from_scratch(document)
+        if template is None:
+            presentation = _from_scratch(document)
+        else:
+            presentation = _fill_template(document, template)
         presentation.save(str(path))
+
+
+def _fill_template(document: OutputDocument, template: Path) -> PresentationType:
+    """Copy the template and replace only the content of the targeted shapes."""
+    presentation = Presentation(str(template))
+    slides = list(presentation.slides)
+    if len(slides) < len(document.pages):
+        raise RenderError(
+            f"{template.name} has {len(slides)} slide(s), the output needs {len(document.pages)}"
+        )
+    for number, (page, slide) in enumerate(zip(document.pages, slides, strict=False), start=1):
+        shapes = {shape.name: shape for shape in slide.shapes}
+        for block in page.blocks:
+            shape = _target_shape(block, shapes, number)
+            _fill(shape, block)
+    return presentation
+
+
+def _target_shape(block: Block, shapes: dict[str, BaseShape], number: int) -> BaseShape:
+    target = block.target or ""
+    if not target.startswith("shape:"):
+        raise RenderError(
+            f"Slot '{block.slot}': a presentation target looks like 'shape:<name>', got {target!r}"
+        )
+    name = target.removeprefix("shape:")
+    if name not in shapes:
+        raise RenderError(
+            f"Slot '{block.slot}': no shape named '{name}' on slide {number}. "
+            f"Shapes on this slide: {', '.join(shapes)}"
+        )
+    return shapes[name]
+
+
+def _fill(shape: BaseShape, block: Block) -> None:
+    match block:
+        case TextBlock() | ValueBlock():
+            if not isinstance(shape, Shape) or not shape.has_text_frame:
+                raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' does not hold text")
+            _replace_text(shape.text_frame, block.text)
+        case _:
+            raise RenderError(
+                f"Slot '{block.slot}': {type(block).__name__} cannot fill a template yet"
+            )
+
+
+def _replace_text(frame: TextFrame, text: str) -> None:
+    """Replace the text but keep the first paragraph's and first run's formatting."""
+    first = frame.paragraphs[0]._p
+    for paragraph in frame.paragraphs[1:]:
+        frame._txBody.remove(paragraph._p)
+    lines = text.split("\n")
+    last = first
+    for _ in lines[1:]:
+        clone = copy.deepcopy(first)
+        last.addnext(clone)
+        last = clone
+    for paragraph, line in zip(frame.paragraphs, lines, strict=True):
+        runs = paragraph.runs
+        if not runs:
+            paragraph.text = line
+            continue
+        runs[0].text = line
+        for element in list(paragraph._p):
+            if element.tag in _EXTRA_RUN_TAGS and element is not runs[0]._r:
+                paragraph._p.remove(element)
 
 
 def _from_scratch(document: OutputDocument) -> PresentationType:

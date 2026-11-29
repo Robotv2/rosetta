@@ -1,3 +1,4 @@
+import io
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,10 @@ import pandas as pd
 import pptx
 import pytest
 from PIL import Image as PILImage
-from pptx.util import Inches
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.util import Inches, Pt
 
 from rosetta.output import (
     ChartBlock,
@@ -286,3 +290,54 @@ def sample_document(chart_png: Path) -> OutputDocument:
             )
         ],
     )
+
+
+@pytest.fixture
+def review_template(tmp_path: Path) -> Path:
+    """One-slide deck with named shapes, as an analyst would have built it by hand."""
+    presentation = pptx.Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+
+    def textbox(name: str, top: float, lines: list[str], size: int, bold: bool) -> None:
+        shape = slide.shapes.add_textbox(Inches(0.5), Inches(top), Inches(4), Inches(1))
+        shape.name = name
+        frame = shape.text_frame
+        for index, line in enumerate(lines):
+            paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+            run = paragraph.add_run()
+            run.text = line
+            run.font.size, run.font.bold = Pt(size), bold
+            run.font.color.rgb = RGBColor(0x1F, 0x4E, 0x79)
+
+    textbox("KPI 1", 0.3, ["€12.0K"], 28, True)
+    textbox("KPI 2", 1.3, ["+3.1%"], 28, True)
+    textbox(
+        "Comment",
+        2.3,
+        ["Old comment, first line.", "Old second line.", "Old third line."],
+        14,
+        False,
+    )
+
+    table = slide.shapes.add_table(2, 2, Inches(5), Inches(0.3), Inches(4), Inches(0.8))
+    table.name = "Regions"
+    for row, values in enumerate([("Region", "Revenue"), ("North", "€9.9K")]):
+        for column, value in enumerate(values):
+            table.table.cell(row, column).text = value
+
+    data = CategoryChartData()
+    data.categories = ["Jun", "Jul"]
+    data.add_series("revenue", (1.0, 2.0))
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(5), Inches(2), Inches(4), Inches(3), data
+    )
+    chart.name = "Trend"
+
+    logo = io.BytesIO()
+    PILImage.new("RGB", (100, 100), color=(200, 200, 200)).save(logo, format="PNG")
+    picture = slide.shapes.add_picture(logo, Inches(0.5), Inches(4.5), Inches(3), Inches(3))
+    picture.name = "Visual"
+
+    path = tmp_path / "review_template.pptx"
+    presentation.save(str(path))
+    return path
