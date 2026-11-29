@@ -14,6 +14,7 @@ from pptx.presentation import Presentation as PresentationType
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
 from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.picture import Picture
 from pptx.slide import Slide
 from pptx.text.text import TextFrame
 from pptx.util import Emu, Inches, Length, Pt
@@ -77,7 +78,7 @@ def _fill_template(document: OutputDocument, template: Path) -> PresentationType
         shapes = {shape.name: shape for shape in slide.shapes}
         for block in page.blocks:
             shape = _target_shape(block, shapes, number)
-            _fill(shape, block)
+            _fill(slide, shape, block)
     return presentation
 
 
@@ -96,7 +97,7 @@ def _target_shape(block: Block, shapes: dict[str, BaseShape], number: int) -> Ba
     return shapes[name]
 
 
-def _fill(shape: BaseShape, block: Block) -> None:
+def _fill(slide: Slide, shape: BaseShape, block: Block) -> None:
     match block:
         case TextBlock() | ValueBlock():
             if not isinstance(shape, Shape) or not shape.has_text_frame:
@@ -110,6 +111,10 @@ def _fill(shape: BaseShape, block: Block) -> None:
             if not isinstance(shape, GraphicFrame) or not shape.has_chart:
                 raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' is not a chart")
             shape.chart.replace_data(_chart_data(block))
+        case ImageBlock():
+            if not isinstance(shape, Picture):
+                raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' is not a picture")
+            _replace_picture(slide, shape, block)
         case _:
             raise RenderError(
                 f"Slot '{block.slot}': {type(block).__name__} cannot fill a template yet"
@@ -135,6 +140,18 @@ def _fill_table(shape: GraphicFrame, block: TableBlock) -> None:
         for index, cell in enumerate(row.cells):
             _replace_text(cell.text_frame, values[index] if index < len(values) else "")
     shape.height = Emu(sum(row.height for row in table.rows))
+
+
+def _replace_picture(slide: Slide, shape: Picture, block: ImageBlock) -> None:
+    box = _Box(Emu(shape.left), Emu(shape.top), Emu(shape.width), Emu(shape.height))
+    fitted = _fit(box, block.data)
+    picture = slide.shapes.add_picture(
+        io.BytesIO(block.data), fitted.left, fitted.top, fitted.width, fitted.height
+    )
+    picture.name = shape.name
+    old = shape._element
+    old.addprevious(picture._element)
+    old.getparent().remove(old)
 
 
 def _replace_text(frame: TextFrame, text: str) -> None:

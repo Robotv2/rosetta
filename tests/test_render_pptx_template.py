@@ -10,6 +10,7 @@ from pptx.util import Pt
 from rosetta.output import (
     Block,
     ChartBlock,
+    ImageBlock,
     OutputDocument,
     Page,
     TableBlock,
@@ -179,4 +180,53 @@ def test_shape_kind_must_match_the_block(
     review_template: Path, tmp_path: Path, block: Block, message: str
 ) -> None:
     with pytest.raises(RenderError, match=message):
+        render_blocks([block], review_template, tmp_path)
+
+
+def test_picture_is_replaced_inside_its_frame(
+    review_template: Path, tmp_path: Path, chart_png: Path
+) -> None:
+    before = {
+        shape.name: shape for shape in pptx.Presentation(str(review_template)).slides[0].shapes
+    }
+    block = ImageBlock(
+        slot="visual",
+        target="shape:Visual",
+        name="chart.png",
+        mime_type="image/png",
+        data=chart_png.read_bytes(),
+    )
+
+    shapes = render_blocks([block], review_template, tmp_path)
+
+    old, new = before["Visual"], shapes["Visual"]
+    assert new.image.blob == chart_png.read_bytes()
+    assert (new.left, new.width) == (old.left, old.width)
+    assert new.height == old.height // 2
+    assert new.top == old.top + (old.height - new.height) // 2
+    assert list(shapes) == ["KPI 1", "KPI 2", "Comment", "Regions", "Trend", "Visual"]
+
+
+def test_full_document_fills_every_shape(
+    review_template: Path, tmp_path: Path, sample_document: OutputDocument
+) -> None:
+    path = tmp_path / "review.pptx"
+
+    render(sample_document, "pptx", path, review_template)
+
+    [slide] = pptx.Presentation(str(path)).slides
+    shapes = {shape.name: shape for shape in slide.shapes}
+    assert shapes["KPI 1"].text_frame.text == "€8.4K"
+    assert shapes["KPI 2"].text_frame.text == "-50.9%"
+    assert table_texts(shapes["Regions"])[1] == ["North", "€4.8K"]
+    assert list(shapes["Trend"].chart.plots[0].categories)[-1] == "Nov 2026"
+    assert shapes["Visual"].image.content_type == "image/png"
+
+
+def test_picture_needs_a_picture_shape(review_template: Path, tmp_path: Path) -> None:
+    block = ImageBlock(
+        slot="visual", target="shape:Comment", name="x.png", mime_type="image/png", data=b""
+    )
+
+    with pytest.raises(RenderError, match="shape 'Comment' is not a picture"):
         render_blocks([block], review_template, tmp_path)
