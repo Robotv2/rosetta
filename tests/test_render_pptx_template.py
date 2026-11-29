@@ -3,10 +3,19 @@ from pathlib import Path
 import pptx
 import pytest
 from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE
 from pptx.shapes.base import BaseShape
 from pptx.util import Pt
 
-from rosetta.output import Block, OutputDocument, Page, TextBlock, ValueBlock
+from rosetta.output import (
+    Block,
+    ChartBlock,
+    OutputDocument,
+    Page,
+    TableBlock,
+    TextBlock,
+    ValueBlock,
+)
 from rosetta.renderers import RenderError, render
 
 
@@ -90,3 +99,84 @@ def test_template_needs_a_slide_per_page(review_template: Path, tmp_path: Path) 
         RenderError, match=r"review_template\.pptx has 1 slide\(s\), the output needs 2"
     ):
         render(document, "pptx", tmp_path / "out.pptx", review_template)
+
+
+def table_texts(shape: BaseShape) -> list[list[str]]:
+    return [[cell.text for cell in row.cells] for row in shape.table.rows]
+
+
+def regions(rows: list[list[str]]) -> TableBlock:
+    return TableBlock(
+        slot="regions", target="shape:Regions", columns=["region", "total"], rows=rows
+    )
+
+
+def test_table_keeps_its_header_and_grows(review_template: Path, tmp_path: Path) -> None:
+    rows = [["North", "€4.8K"], ["South", "€3.6K"], ["East", "€1.2K"], ["West", "€0.4K"]]
+
+    shapes = render_blocks([regions(rows)], review_template, tmp_path)
+
+    table = shapes["Regions"]
+    assert table_texts(table) == [["Region", "Revenue"], *rows]
+    assert table.height == sum(row.height for row in table.table.rows)
+
+
+def test_table_shrinks_to_the_result(review_template: Path, tmp_path: Path) -> None:
+    grown = tmp_path / "grown.pptx"
+    four_rows = [["North", "1"], ["South", "2"], ["East", "3"], ["West", "4"]]
+    render(
+        OutputDocument("Review", "en", [Page("", [regions(four_rows)])]),
+        "pptx",
+        grown,
+        review_template,
+    )
+
+    shapes = render_blocks([regions([["North", "€4.8K"]])], grown, tmp_path)
+
+    assert table_texts(shapes["Regions"]) == [["Region", "Revenue"], ["North", "€4.8K"]]
+
+
+def test_table_needs_enough_columns(review_template: Path, tmp_path: Path) -> None:
+    block = TableBlock(
+        slot="regions", target="shape:Regions", columns=["a", "b", "c"], rows=[["1", "2", "3"]]
+    )
+
+    with pytest.raises(RenderError, match="table 'Regions' has 2 columns, the result has 3"):
+        render_blocks([block], review_template, tmp_path)
+
+
+def test_chart_data_is_replaced_and_style_kept(review_template: Path, tmp_path: Path) -> None:
+    block = ChartBlock(
+        slot="trend",
+        target="shape:Trend",
+        chart="line",
+        categories=["Sep 2026", "Oct 2026", "Nov 2026"],
+        series={"revenue": [14405.0, 17106.0, 8401.5]},
+    )
+
+    shapes = render_blocks([block], review_template, tmp_path)
+
+    chart = shapes["Trend"].chart
+    assert chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
+    assert list(chart.plots[0].categories) == ["Sep 2026", "Oct 2026", "Nov 2026"]
+    assert list(chart.plots[0].series[0].values) == [14405.0, 17106.0, 8401.5]
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        (
+            TableBlock(slot="regions", target="shape:KPI 1", columns=["a"], rows=[]),
+            "shape 'KPI 1' is not a table",
+        ),
+        (
+            ChartBlock(slot="trend", target="shape:Regions", categories=[], series={}),
+            "shape 'Regions' is not a chart",
+        ),
+    ],
+)
+def test_shape_kind_must_match_the_block(
+    review_template: Path, tmp_path: Path, block: Block, message: str
+) -> None:
+    with pytest.raises(RenderError, match=message):
+        render_blocks([block], review_template, tmp_path)

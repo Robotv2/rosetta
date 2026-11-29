@@ -13,6 +13,7 @@ from pptx.oxml.ns import qn
 from pptx.presentation import Presentation as PresentationType
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
+from pptx.shapes.graphfrm import GraphicFrame
 from pptx.slide import Slide
 from pptx.text.text import TextFrame
 from pptx.util import Emu, Inches, Length, Pt
@@ -101,10 +102,39 @@ def _fill(shape: BaseShape, block: Block) -> None:
             if not isinstance(shape, Shape) or not shape.has_text_frame:
                 raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' does not hold text")
             _replace_text(shape.text_frame, block.text)
+        case TableBlock():
+            if not isinstance(shape, GraphicFrame) or not shape.has_table:
+                raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' is not a table")
+            _fill_table(shape, block)
+        case ChartBlock():
+            if not isinstance(shape, GraphicFrame) or not shape.has_chart:
+                raise RenderError(f"Slot '{block.slot}': shape '{shape.name}' is not a chart")
+            shape.chart.replace_data(_chart_data(block))
         case _:
             raise RenderError(
                 f"Slot '{block.slot}': {type(block).__name__} cannot fill a template yet"
             )
+
+
+def _fill_table(shape: GraphicFrame, block: TableBlock) -> None:
+    """Keep the template's header row, then one row per result row, styled like the last one."""
+    table = shape.table
+    if len(table.columns) < len(block.columns):
+        raise RenderError(
+            f"Slot '{block.slot}': table '{shape.name}' has {len(table.columns)} columns, "
+            f"the result has {len(block.columns)}"
+        )
+    rows = table._tbl.tr_lst
+    needed = len(block.rows) + 1
+    while len(rows) < needed:
+        rows[-1].addnext(copy.deepcopy(rows[-1]))
+        rows = table._tbl.tr_lst
+    for extra in rows[needed:]:
+        table._tbl.remove(extra)
+    for row, values in zip(list(table.rows)[1:], block.rows, strict=True):
+        for index, cell in enumerate(row.cells):
+            _replace_text(cell.text_frame, values[index] if index < len(values) else "")
+    shape.height = Emu(sum(row.height for row in table.rows))
 
 
 def _replace_text(frame: TextFrame, text: str) -> None:
