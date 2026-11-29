@@ -9,6 +9,16 @@ import pytest
 from PIL import Image as PILImage
 from pptx.util import Inches
 
+from rosetta.output import (
+    ChartBlock,
+    ImageBlock,
+    OutputDocument,
+    Page,
+    TableBlock,
+    TextBlock,
+    ValueBlock,
+)
+
 
 @pytest.fixture
 def chart_png(tmp_path: Path) -> Path:
@@ -227,3 +237,52 @@ def spec_payload() -> dict[str, Any]:
 
 def text_only_output() -> dict[str, Any]:
     return {"pages": [{"slots": [{"id": "summary", "kind": "text", "instructions": "Comment."}]}]}
+
+
+@pytest.fixture
+def sample_document(chart_png: Path) -> OutputDocument:
+    return OutputDocument(
+        title="Sales review",
+        language="en",
+        pages=[
+            Page(
+                "November 2026",
+                [
+                    ValueBlock(slot="revenue", text="€8.4K", label="Revenue", target="shape:KPI 1"),
+                    ValueBlock(
+                        slot="change", text="-50.9%", label="vs October", target="shape:KPI 2"
+                    ),
+                    TextBlock(
+                        slot="comment",
+                        text="Revenue halved.\nNorth still leads.",
+                        target="shape:Comment",
+                    ),
+                    TableBlock(
+                        slot="regions",
+                        target="shape:Regions",
+                        columns=["region", "revenue"],
+                        rows=[
+                            ["North", "€4.8K"],
+                            ["South", "€3.6K"],
+                            ["East", "€1.2K"],
+                            ["West", "€0.4K"],
+                        ],
+                    ),
+                    ChartBlock(
+                        slot="trend",
+                        target="shape:Trend",
+                        chart="line",
+                        categories=["Sep 2026", "Oct 2026", "Nov 2026"],
+                        series={"revenue": [14405.0, 17106.0, 8401.5]},
+                    ),
+                    ImageBlock(
+                        slot="visual",
+                        target="shape:Visual",
+                        name="chart.png",
+                        mime_type="image/png",
+                        data=chart_png.read_bytes(),
+                    ),
+                ],
+            )
+        ],
+    )
