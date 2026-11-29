@@ -146,6 +146,7 @@ class ChartSlot(_SlotBase):
     kind: Literal["chart"]
     metric: str
     chart: Literal["bar", "line", "pie"] = "bar"
+    category_format: ValueFormat | None = None
 
 
 class ImageSlot(_SlotBase):
