@@ -2,11 +2,13 @@ import json
 from pathlib import Path
 from typing import Annotated
 
+import pandas as pd
 import typer
 
 from rosetta import __version__
 from rosetta.contracts import bind_inputs
-from rosetta.metrics import evaluate_metrics
+from rosetta.formatting import format_value
+from rosetta.metrics import evaluate_metrics, scalar
 from rosetta.profiling import (
     ColumnProfile,
     DocumentProfile,
@@ -16,10 +18,10 @@ from rosetta.profiling import (
     profile_image,
     profile_table,
 )
-from rosetta.query import QueryError
+from rosetta.profiling import format_value as format_raw
 from rosetta.readers import InputError
 from rosetta.sources import load_inputs
-from rosetta.spec import SpecError, load_spec
+from rosetta.spec import Metric, OutputSpec, load_spec
 
 app = typer.Typer(
     name="rosetta",
@@ -80,7 +82,12 @@ def check(
         spec = load_spec(spec_path)
         bound = bind_inputs(spec.inputs, load_inputs(paths))
         results = evaluate_metrics(spec.metrics, bound.tables)
-    except (SpecError, InputError, QueryError) as error:
+        values = {
+            metric.name: _display_value(metric, results[metric.name], spec.output)
+            for metric in spec.metrics
+            if metric.is_scalar
+        }
+    except ValueError as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
 
@@ -91,11 +98,25 @@ def check(
         lines.append(f"  {name}: {table.source.name}{sheet}, {len(table.frame)} rows")
     lines += [f"  {role}: {doc.source.name}" for role, doc in bound.documents.items()]
     lines += [f"  {role}: {image.source.name}" for role, image in bound.images.items()]
+    if values:
+        lines += ["", "Values"]
+        for metric in spec.metrics:
+            if metric.name in values:
+                note = f"  ({metric.description})" if metric.description else ""
+                lines.append(f"  {metric.name}: {values[metric.name]}{note}")
     for metric in spec.metrics:
-        title = f"{metric.name} - {metric.description}" if metric.description else metric.name
-        result = results[metric.name].to_csv(index=False, lineterminator="\n").rstrip("\n")
-        lines += ["", title, result]
+        if metric.name not in values:
+            title = f"{metric.name} - {metric.description}" if metric.description else metric.name
+            result = results[metric.name].to_csv(index=False, lineterminator="\n").rstrip("\n")
+            lines += ["", title, result]
     typer.echo("\n".join(lines))
+
+
+def _display_value(metric: Metric, result: pd.DataFrame, output: OutputSpec) -> str:
+    value = scalar(result)
+    if metric.format is None:
+        return format_raw(value)
+    return format_value(value, metric.format, output.language, output.currency)
 
 
 def _render_document(profile: DocumentProfile) -> str:

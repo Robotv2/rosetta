@@ -117,14 +117,59 @@ def test_check_binds_inputs_and_prints_metrics(
         "  memo: memo.docx",
         "  chart: chart.png",
         "",
+        "Values",
+        "  latest_month: 2026-11-01",
+        "",
         "revenue_by_region - Revenue per region",
         "region,total",
         "North,255500",
         "South,98250",
-        "",
-        "latest_month",
-        "month_max",
-        "2026-11-01",
+    ]
+
+
+def test_check_formats_values_in_the_output_language(
+    tmp_path: Path,
+    spec_payload: dict[str, Any],
+    monthly_workbook: Path,
+    memo_docx: Path,
+    chart_png: Path,
+) -> None:
+    spec_payload["output"]["language"] = "fr"
+    spec_payload["metrics"][1]["format"] = "month"
+    for name, selector in (("latest", "@latest"), ("previous", "@previous")):
+        spec_payload["metrics"].append(
+            {
+                "name": name,
+                "format": "compact_currency",
+                "query": {
+                    "table": "revenue",
+                    "filters": [{"column": "month", "op": "eq", "value": selector}],
+                    "aggregations": [{"column": "revenue", "function": "sum"}],
+                },
+            }
+        )
+    spec_payload["metrics"].append(
+        {
+            "name": "change",
+            "description": "vs previous month",
+            "format": "percent_signed",
+            "formula": {"op": "pct_change", "value": "latest", "base": "previous"},
+        }
+    )
+    spec = tmp_path / "spec.yaml"
+    save_spec(TransformationSpec.model_validate(spec_payload), spec)
+
+    result = runner.invoke(
+        app, ["check", str(spec), str(monthly_workbook), str(memo_docx), str(chart_png)]
+    )
+
+    assert result.exit_code == 0, result.output
+    values = result.stdout.split("Values\n")[1].split("\n\n")[0].splitlines()
+    assert values == [
+        "  latest_month: novembre 2026",
+        "  latest: 98,2\xa0k\xa0€",
+        "  previous: 135,5\xa0k\xa0€",
+        "  change: -27,5\xa0%  (vs previous month)",
     ]
 
 
