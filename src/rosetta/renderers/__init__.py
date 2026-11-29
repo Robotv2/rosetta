@@ -3,9 +3,11 @@ from pathlib import Path
 from rosetta.output import OutputDocument
 from rosetta.renderers.base import Renderer, RenderError
 from rosetta.renderers.markdown import MarkdownRenderer
+from rosetta.renderers.pptx import PptxRenderer
 
 RENDERERS: dict[str, Renderer] = {
     "markdown": MarkdownRenderer(),
+    "pptx": PptxRenderer(),
 }
 
 __all__ = ["RENDERERS", "RenderError", "Renderer", "render"]

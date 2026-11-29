@@ -63,3 +63,7 @@ files = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+[[tool.mypy.overrides]]
+module = ["rosetta.renderers.pptx"]
+disallow_untyped_calls = false
