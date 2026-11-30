@@ -32,6 +32,29 @@ def test_model_comes_from_settings(monkeypatch: pytest.MonkeyPatch, settings: Se
     ]
 
 
+def test_temperature_is_left_to_the_provider_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def fake_init(name: str, **kwargs: Any) -> GenericFakeChatModel:
+        calls.append(kwargs)
+        return GenericFakeChatModel(messages=iter([]))
+
+    monkeypatch.setattr(llm, "init_chat_model", fake_init)
+
+    chat_model(Settings(_env_file=None, model="anthropic:some-model"))
+
+    assert calls == [{}]
+
+
+def test_default_model_is_built_without_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("langchain_anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+    chat = chat_model(Settings(_env_file=None))
+
+    assert getattr(chat, "temperature", None) is None
+
+
 @pytest.mark.parametrize(
     ("model", "install"),
     [

@@ -16,7 +16,10 @@ class Settings(BaseSettings):
         default="anthropic:claude-sonnet-5-5",
         description="Chat model in '<provider>:<model>' form, as accepted by init_chat_model.",
     )
-    temperature: float = 0.0
+    temperature: float | None = Field(
+        default=None,
+        description="Left to the provider when unset; some models only accept their default.",
+    )
     max_refinements: int = Field(default=3, ge=0)
     workspace: Path = Path("workspace")
 
