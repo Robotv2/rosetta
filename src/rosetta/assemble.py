@@ -95,10 +95,11 @@ class _Builder:
 
     def table(self, slot: TableSlot) -> TableBlock:
         frame = self.results[slot.metric]
+        formats = {**self.metrics[slot.metric].formats, **slot.formats}
         columns = [str(column) for column in frame.columns]
         rows = [
             [
-                self.format(value, slot.formats.get(column))
+                self.format(value, formats.get(column))
                 for column, value in zip(columns, row, strict=True)
             ]
             for row in frame.itertuples(index=False)

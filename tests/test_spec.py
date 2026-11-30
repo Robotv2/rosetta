@@ -230,6 +230,13 @@ def test_format_on_a_table_metric_is_rejected(spec_payload: dict[str, Any]) -> N
         TransformationSpec.model_validate(spec_payload)
 
 
+def test_column_formats_on_a_single_value_are_rejected(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"][1]["formats"] = {"month": "month"}
+
+    with pytest.raises(ValidationError, match="column formats only apply to a table"):
+        TransformationSpec.model_validate(spec_payload)
+
+
 def test_every_slot_problem_is_reported(spec_payload: dict[str, Any]) -> None:
     spec_payload["output"]["pages"].append(
         {

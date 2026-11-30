@@ -75,6 +75,19 @@ def test_table_cells_use_column_formats(spec_payload: dict[str, Any], inputs: li
     )
 
 
+def test_table_cells_fall_back_to_metric_formats(
+    spec_payload: dict[str, Any], inputs: list[Path]
+) -> None:
+    spec_payload["metrics"][0]["formats"] = {"total": "currency"}
+    plain = build(spec_payload, inputs).block("regions")
+    spec_payload["output"]["pages"][0]["slots"][1]["formats"] = {"total": "compact_currency"}
+    overridden = build(spec_payload, inputs).block("regions")
+
+    assert isinstance(plain, TableBlock) and isinstance(overridden, TableBlock)
+    assert plain.rows == [["North", "€255,500.00"], ["South", "€98,250.00"]]
+    assert overridden.rows == [["North", "€255.5K"], ["South", "€98.2K"]]
+
+
 def test_chart_block_has_categories_and_numeric_series(
     spec_payload: dict[str, Any], inputs: list[Path]
 ) -> None:

@@ -69,6 +69,9 @@ class Metric(_StrictModel):
     format: ValueFormat | None = Field(
         default=None, description="Display format of a single value, e.g. percent_signed."
     )
+    formats: dict[str, ValueFormat] = Field(
+        default_factory=dict, description="Display format of table columns, by column name."
+    )
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
@@ -76,6 +79,8 @@ class Metric(_StrictModel):
             raise ValueError(f"Metric '{self.name}' needs exactly one of 'query' or 'formula'")
         if self.format is not None and not self.is_scalar:
             raise ValueError(f"Metric '{self.name}': a format only applies to a single value")
+        if self.formats and self.is_scalar:
+            raise ValueError(f"Metric '{self.name}': column formats only apply to a table")
         return self
 
     @property
