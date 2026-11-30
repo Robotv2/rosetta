@@ -46,14 +46,14 @@ def _chunk(block: Block, assets: Path) -> str:
         case TextBlock():
             return block.text
         case TableBlock():
-            return _table(block.columns, block.rows)
+            return markdown_table(block.columns, block.rows)
         case ChartBlock():
             columns = ["", *block.series]
             rows = [
                 [category, *(_number(values[index]) for values in block.series.values())]
                 for index, category in enumerate(block.categories)
             ]
-            return f"{_table(columns, rows)}\n\n*{block.chart.capitalize()} chart data*"
+            return f"{markdown_table(columns, rows)}\n\n*{block.chart.capitalize()} chart data*"
         case ImageBlock():
             assets.mkdir(parents=True, exist_ok=True)
             extension = mimetypes.guess_extension(block.mime_type) or ".bin"
@@ -62,7 +62,7 @@ def _chunk(block: Block, assets: Path) -> str:
     raise RenderError(f"Cannot render {type(block).__name__} as Markdown")
 
 
-def _table(columns: list[str], rows: list[list[str]]) -> str:
+def markdown_table(columns: list[str], rows: list[list[str]]) -> str:
     lines = [_row(columns), _row(["---"] * len(columns))]
     lines += [_row(row) for row in rows]
     return "\n".join(lines)
