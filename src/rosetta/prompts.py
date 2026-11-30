@@ -6,12 +6,12 @@ from babel import Locale
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from rosetta.contracts import BoundInputs
-from rosetta.formatting import format_value
+from rosetta.formatting import ValueFormat, format_value
 from rosetta.images import to_content_block
 from rosetta.metrics import scalar
 from rosetta.profiling import format_value as format_raw
 from rosetta.renderers.markdown import markdown_table
-from rosetta.spec import Metric, OutputSpec, TextSlot, TransformationSpec
+from rosetta.spec import OutputSpec, TextSlot, TransformationSpec
 
 DOCUMENT_CHARS = 4000
 
@@ -59,12 +59,19 @@ def figure_lines(
         metric = metrics[name]
         note = f" ({metric.description})" if metric.description else ""
         if metric.is_scalar:
-            lines.append(f"- {name}: {_format(metric, scalar(results[name]), spec.output)}{note}")
+            value = _display(scalar(results[name]), metric.format, spec.output)
+            lines.append(f"- {name}: {value}{note}")
         else:
             frame = results[name]
-            rows = [[format_raw(value) for value in row] for row in frame.itertuples(index=False)]
-            table = markdown_table([str(column) for column in frame.columns], rows)
-            lines.append(f"- {name}{note}:\n{table}")
+            columns = [str(column) for column in frame.columns]
+            rows = [
+                [
+                    _display(value, metric.formats.get(column), spec.output)
+                    for column, value in zip(columns, row, strict=True)
+                ]
+                for row in frame.itertuples(index=False)
+            ]
+            lines.append(f"- {name}{note}:\n{markdown_table(columns, rows)}")
     return lines
 
 
@@ -95,7 +102,7 @@ def _rules(output: OutputSpec, slot: TextSlot) -> str:
     return f"You write one passage of a document, in {language}.{tone}\nRules:\n{listed}"
 
 
-def _format(metric: Metric, value: Any, output: OutputSpec) -> str:
-    if metric.format is None:
+def _display(value: Any, style: ValueFormat | None, output: OutputSpec) -> str:
+    if style is None:
         return format_raw(value)
-    return format_value(value, metric.format, output.language, output.currency)
+    return format_value(value, style, output.language, output.currency)

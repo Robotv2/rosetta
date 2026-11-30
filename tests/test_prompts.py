@@ -7,6 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from rosetta.contracts import BoundInputs, bind_inputs
 from rosetta.metrics import evaluate_metrics
+from rosetta.numbers import check_text
 from rosetta.prompts import DOCUMENT_CHARS, context_texts, writing_messages
 from rosetta.sources import load_inputs
 from rosetta.spec import TextSlot, TransformationSpec
@@ -116,6 +117,17 @@ def test_context_texts_hold_what_the_model_saw(
     assert any("| North | 255500 |" in text for text in texts)
     assert "- latest_month: 2026-11-01" in texts
     assert any("North | 12%" in text for text in texts)
+
+
+def test_table_figures_use_metric_column_formats(
+    spec_payload: dict[str, Any], paths: list[Path]
+) -> None:
+    spec_payload["metrics"][0]["formats"] = {"total": "compact_currency"}
+
+    texts = context_texts(*_args(spec_payload, paths))
+
+    assert any("| North | €255.5K |" in text for text in texts)
+    assert check_text("North brought in €255.5K.", texts, "en", None) == []
 
 
 def _args(
