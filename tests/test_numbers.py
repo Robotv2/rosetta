@@ -79,3 +79,15 @@ def test_length_and_emptiness() -> None:
         "The text has 7 characters; the limit is 5."
     ]
     assert check_text("  ", [], "en", max_chars=None) == ["The text is empty."]
+
+
+def test_identifiers_must_not_be_written() -> None:
+    names = ["latest_revenue", "revenue_by_region", "month"]
+
+    assert check_text(
+        "Revenue reached a latest_revenue of €8.4K.", ["€8.4K"], "en", None, names
+    ) == [
+        "These identifiers must not appear in the text: latest_revenue. "
+        "Describe the figures in plain words."
+    ]
+    assert check_text("Latest revenue by month: €8.4K.", ["€8.4K"], "en", None, names) == []

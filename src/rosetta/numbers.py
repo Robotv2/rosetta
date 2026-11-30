@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -47,7 +48,13 @@ def extract_numbers(text: str, language: str) -> list[CitedNumber]:
     return numbers
 
 
-def check_text(text: str, context: list[str], language: str, max_chars: int | None) -> list[str]:
+def check_text(
+    text: str,
+    context: list[str],
+    language: str,
+    max_chars: int | None,
+    identifiers: Sequence[str] = (),
+) -> list[str]:
     """Problems that make a generated text unacceptable, as feedback the model can act on."""
     if not text.strip():
         return ["The text is empty."]
@@ -69,9 +76,22 @@ def check_text(text: str, context: list[str], language: str, max_chars: int | No
             f"These numbers are not in the provided figures: {listed}. "
             "Use only the figures you were given, written exactly as provided."
         )
+    leaked = [name for name in identifiers if _written(name, text)]
+    if leaked:
+        problems.append(
+            f"These identifiers must not appear in the text: {', '.join(leaked)}. "
+            "Describe the figures in plain words."
+        )
     if max_chars is not None and len(text) > max_chars:
         problems.append(f"The text has {len(text)} characters; the limit is {max_chars}.")
     return problems
+
+
+def _written(identifier: str, text: str) -> bool:
+    # Names without an underscore ("revenue", "month") are ordinary words a text may use.
+    if "_" not in identifier:
+        return False
+    return re.search(rf"(?<!\w){re.escape(identifier)}(?!\w)", text, re.IGNORECASE) is not None
 
 
 def _supported(reading: Reading, allowed: list[Decimal]) -> bool:

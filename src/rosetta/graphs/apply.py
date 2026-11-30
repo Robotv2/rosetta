@@ -79,6 +79,7 @@ def build_apply_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
                 context_texts(slot, spec, state["results"], state["bound"]),
                 spec.output.language,
                 slot.max_chars,
+                slot.metrics,
             )
         )
         issues = [(slot.id, problem) for problem in outcome["problems"]]

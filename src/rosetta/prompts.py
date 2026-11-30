@@ -93,6 +93,8 @@ def _rules(output: OutputSpec, slot: TextSlot) -> str:
     rules = [
         "Use only the figures listed in the request. Never compute, estimate or invent a number.",
         "Copy every figure exactly as it is written, including its unit.",
+        "The names before the figures are identifiers: never write them, "
+        "describe each figure in plain words.",
         "Write plain text: no Markdown, no title, no bullet points.",
     ]
     if slot.max_chars is not None:

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -15,6 +16,7 @@ class SlotState(TypedDict):
     context: list[str]
     language: str
     max_chars: int | None
+    identifiers: list[str]
     text: str
     problems: list[str]
     attempts: int
@@ -36,7 +38,11 @@ def build_writing_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, An
 
     def check(state: SlotState) -> dict[str, Any]:
         problems = check_text(
-            state["text"], state["context"], state["language"], state["max_chars"]
+            state["text"],
+            state["context"],
+            state["language"],
+            state["max_chars"],
+            state["identifiers"],
         )
         return {"problems": problems}
 
@@ -53,13 +59,18 @@ def build_writing_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, An
 
 
 def initial_state(
-    messages: list[BaseMessage], context: list[str], language: str, max_chars: int | None
+    messages: list[BaseMessage],
+    context: list[str],
+    language: str,
+    max_chars: int | None,
+    identifiers: Sequence[str] = (),
 ) -> SlotState:
     return SlotState(
         messages=messages,
         context=context,
         language=language,
         max_chars=max_chars,
+        identifiers=list(identifiers),
         text="",
         problems=[],
         attempts=0,

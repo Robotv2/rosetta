@@ -43,6 +43,8 @@ def test_system_message_sets_language_tone_and_rules(
         "- Use only the figures listed in the request. "
         "Never compute, estimate or invent a number.\n"
         "- Copy every figure exactly as it is written, including its unit.\n"
+        "- The names before the figures are identifiers: never write them, "
+        "describe each figure in plain words.\n"
         "- Write plain text: no Markdown, no title, no bullet points.\n"
         "- Write at most 300 characters."
     )

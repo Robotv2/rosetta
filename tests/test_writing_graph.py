@@ -51,6 +51,21 @@ def test_persistent_problem_is_reported_after_two_attempts() -> None:
     ]
 
 
+def test_written_identifier_triggers_a_retry() -> None:
+    model = ScriptedChatModel(
+        respond=replies("The latest_revenue is €8.4K.", "Revenue reached €8.4K.")
+    )
+
+    state = build_writing_graph(model).invoke(
+        initial_state(MESSAGES, CONTEXT, "en", None, ["latest_revenue"])
+    )
+
+    assert state["text"] == "Revenue reached €8.4K."
+    assert "These identifiers must not appear in the text: latest_revenue." in (
+        model.calls[1][3].text
+    )
+
+
 def test_length_limit_is_enforced_with_a_retry() -> None:
     model = ScriptedChatModel(respond=replies("Revenue reached €8.4K this month.", "€8.4K."))
 
