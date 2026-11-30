@@ -7,8 +7,11 @@ import typer
 
 from rosetta import __version__
 from rosetta.assemble import build_document
+from rosetta.config import get_settings
 from rosetta.contracts import bind_inputs
 from rosetta.formatting import format_value
+from rosetta.graphs.apply import apply_spec
+from rosetta.llm import chat_model
 from rosetta.metrics import evaluate_metrics, scalar
 from rosetta.profiling import (
     ColumnProfile,
@@ -135,6 +138,43 @@ def render(
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
     typer.echo(f"Wrote {output}")
+
+
+@app.command()
+def apply(
+    spec_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Spec file.")],
+    paths: Annotated[list[Path], typer.Argument(exists=True, help="Input files or folders.")],
+    output: Annotated[Path, typer.Option("--output", "-o", dir_okay=False, help="File to write.")],
+    output_format: Annotated[
+        str | None, typer.Option("--format", help="Overrides the spec format, e.g. markdown.")
+    ] = None,
+    model: Annotated[
+        str | None, typer.Option("--model", help="Overrides ROSETTA_MODEL, e.g. openai:gpt-4.1.")
+    ] = None,
+) -> None:
+    """Write the output with text slots drafted by the model and checked against the figures.
+
+    Exit code 2 means the file was written but some texts need a review.
+    """
+    try:
+        spec = load_spec(spec_path)
+        chat = chat_model(get_settings(), model)
+        chosen = output_format or spec.output.format
+        template = _template_path(spec.output, spec_path, chosen)
+        bound = bind_inputs(spec.inputs, load_inputs(paths))
+        result = apply_spec(chat, spec, bound, output, chosen, template)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    except Exception as error:
+        # Provider SDKs raise their own exception types (authentication, rate limits, network).
+        typer.echo(f"Error: the model call failed ({type(error).__name__}: {error})", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"Wrote {output}")
+    for issue in result.issues:
+        typer.echo(f"Review {issue}", err=True)
+    if result.issues:
+        raise typer.Exit(code=2)
 
 
 def _template_path(output: OutputSpec, spec_path: Path, chosen_format: str) -> Path | None:

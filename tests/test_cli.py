@@ -1,14 +1,17 @@
 import json
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pptx
 import pytest
+from fakes import ScriptedChatModel
 from typer.testing import CliRunner
 
-from rosetta import __version__
+from rosetta import __version__, cli
 from rosetta.cli import app
+from rosetta.llm import ModelError
 from rosetta.spec import TransformationSpec, save_spec
 
 runner = CliRunner()
@@ -270,3 +273,91 @@ def test_render_rejects_unknown_formats(
 
     assert result.exit_code == 1
     assert "Unknown output format 'odt'. Available formats: markdown, pptx" in result.stderr
+
+
+@dataclass
+class FakeModels:
+    reply: str = "North leads with 255500."
+    requested: list[str | None] = field(default_factory=list)
+
+
+@pytest.fixture
+def scripted(monkeypatch: pytest.MonkeyPatch) -> FakeModels:
+    """Replace the real model with one that always gives `reply`."""
+    models = FakeModels()
+
+    def fake_chat_model(settings: Any, model: str | None = None) -> ScriptedChatModel:
+        models.requested.append(model)
+        return ScriptedChatModel(respond=lambda messages: models.reply)
+
+    monkeypatch.setattr(cli, "chat_model", fake_chat_model)
+    return models
+
+
+def test_apply_writes_the_texts(
+    tmp_path: Path, spec_file: Path, run_inputs: list[str], scripted: FakeModels
+) -> None:
+    out = tmp_path / "review.md"
+
+    result = runner.invoke(
+        app, ["apply", str(spec_file), *run_inputs, "-o", str(out), "--model", "openai:x"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == f"Wrote {out}"
+    assert out.read_text(encoding="utf-8").endswith("North leads with 255500.\n")
+    assert scripted.requested == ["openai:x"]
+
+
+def test_apply_exits_with_2_when_texts_need_a_review(
+    tmp_path: Path, spec_file: Path, run_inputs: list[str], scripted: FakeModels
+) -> None:
+    scripted.reply = "Revenue jumped by 42.5%."
+    out = tmp_path / "review.md"
+
+    result = runner.invoke(app, ["apply", str(spec_file), *run_inputs, "-o", str(out)])
+
+    assert result.exit_code == 2
+    assert out.exists()
+    assert "Review Slot 'summary': These numbers are not in the provided figures: 42.5." in (
+        result.stderr
+    )
+
+
+def test_apply_reports_a_missing_provider(
+    tmp_path: Path, spec_file: Path, run_inputs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(settings: Any, model: str | None = None) -> None:
+        raise ModelError(
+            "Model 'anthropic:x' needs its provider package: run `uv sync --extra anthropic`"
+        )
+
+    monkeypatch.setattr(cli, "chat_model", missing)
+
+    result = runner.invoke(
+        app, ["apply", str(spec_file), *run_inputs, "-o", str(tmp_path / "o.md")]
+    )
+
+    assert result.exit_code == 1
+    assert "Error: Model 'anthropic:x' needs its provider package" in result.stderr
+
+
+def test_apply_reports_a_failing_model_call(
+    tmp_path: Path, spec_file: Path, run_inputs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class AuthenticationError(Exception):
+        pass
+
+    def unauthorized(messages: Any) -> str:
+        raise AuthenticationError("invalid x-api-key")
+
+    monkeypatch.setattr(
+        cli, "chat_model", lambda settings, model=None: ScriptedChatModel(respond=unauthorized)
+    )
+
+    result = runner.invoke(
+        app, ["apply", str(spec_file), *run_inputs, "-o", str(tmp_path / "o.md")]
+    )
+
+    assert result.exit_code == 1
+    assert "Error: the model call failed (AuthenticationError: invalid x-api-key)" in result.stderr
