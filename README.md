@@ -3,19 +3,20 @@
 Rosetta learns how a set of input files is turned into an output document, stores that
 knowledge as a reusable spec, and replays it on new inputs.
 
-The typical use case is recurring reporting: given last month's spreadsheets and the analysis
-written from them, Rosetta extracts a spec describing the transformation. Next month, pointing
-the spec at the new spreadsheets is enough to produce the updated document.
+Inputs can be tables (CSV, Excel), documents (PDF, Word, PowerPoint, Markdown, text) or images.
+Outputs are rendered from a format-independent model, currently to Markdown and PowerPoint; an
+existing deck can serve as a template so that its layout and styling are kept.
 
 ## How it works
 
-- **Learn**: profile the example inputs and outputs, draft a spec with an LLM, replay it on the
-  examples and refine it until the generated output matches the reference.
-- **Apply**: validate new inputs against the spec, compute the figures it defines, then generate
-  and render the output.
+- **Spec**: a YAML file that declares the expected inputs (by role and file pattern), the
+  figures to compute as declarative queries, and the pages of the output with their slots.
+- **Apply**: bind new files to the spec, compute every figure with pandas, let an LLM write the
+  text slots from those figures only, check that each number it cites was provided, then render.
+- **Learn** (in progress): draft the spec from example inputs and reference outputs.
 
-Both workflows are implemented as LangGraph state graphs on top of LangChain chat models, so any
-provider supported by `init_chat_model` can be used.
+The workflows are LangGraph state graphs on top of LangChain chat models, so any provider
+supported by `init_chat_model` can be used.
 
 ## Installation
 
@@ -29,8 +30,14 @@ cp .env.example .env
 ## Usage
 
 ```bash
-uv run rosetta --help
+rosetta inspect inputs/                          # profile tables, documents and images
+rosetta check spec.yaml inputs/                  # validate inputs and compute the figures
+rosetta render spec.yaml inputs/ -o review.pptx  # build the output without calling a model
+rosetta apply spec.yaml inputs/ -o review.pptx   # same, with the text slots written by the model
 ```
+
+`--format markdown` renders the same spec to another format. `apply` exits with code 2 when the
+file was written but a text still cites a number that is not among the computed figures.
 
 ## Development
 
