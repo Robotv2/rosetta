@@ -7,10 +7,6 @@
 Rosetta learns how a set of input files is turned into an output document, stores that
 knowledge as a reusable spec, and replays it on new inputs.
 
-Inputs can be tables (CSV, Excel), documents (PDF, Word, PowerPoint, Markdown, text) or images.
-Outputs are rendered from a format-independent model, currently to Markdown and PowerPoint; an
-existing deck can serve as a template so that its layout and styling are kept.
-
 ![Three input files go through spec.yaml and become both a PowerPoint slide and a Markdown report; next month, new files go through the same spec](docs/overview.png)
 
 ## How it works
@@ -23,6 +19,13 @@ existing deck can serve as a template so that its layout and styling are kept.
 
 The workflows are LangGraph state graphs on top of LangChain chat models, so any provider
 supported by `init_chat_model` can be used.
+
+## Supported formats
+
+|         | Today | Planned |
+| ------- | ----- | ------- |
+| Inputs  | CSV and Excel, read as tables<br>PDF, Word, PowerPoint, Markdown, text and images, given to the model as context | Structure read from existing documents and decks |
+| Outputs | Markdown<br>PowerPoint, from scratch or by filling an existing deck used as a template | Word, Excel |
 
 ## Installation
 
