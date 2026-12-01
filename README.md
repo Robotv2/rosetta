@@ -50,6 +50,24 @@ rosetta apply spec.yaml inputs/ -o review.pptx   # same, with the text slots wri
 `--format markdown` renders the same spec to another format. `apply` exits with code 2 when the
 file was written but a text still cites a number that is not among the computed figures.
 
+```text
+$ rosetta inspect december/
+sales_2026_12/Sales  (sales_2026_12.xlsx, 8 rows)
+  month    date     8 values, 4 distinct, 2026-09-01 to 2026-12-01
+  region   string   8 values, 2 distinct, e.g. North, South
+  product  string   8 values, 3 distinct, e.g. Laptop, Phone, Tablet
+  units    integer  8 values, 8 distinct, 3 to 12
+  revenue  float    8 values, 8 distinct, 2400.0 to 14406.0
+
+board_memo_v3  (board_memo_v3.docx, 1 page, 58 characters)
+  A new laptop contract was signed in the North in December.
+
+market_note  (market_note.pdf, 1 page, 57 characters)
+  Market note Demand for laptops stays strong in the North.
+
+revenue_chart  (revenue_chart.png, image/png, 640x360, 6786 bytes)
+```
+
 ## Development
 
 ```bash
