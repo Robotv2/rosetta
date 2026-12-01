@@ -4,8 +4,10 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-6b7076)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b7076)](LICENSE)
 
-Rosetta learns how a set of input files is turned into an output document, stores that
-knowledge as a reusable spec, and replays it on new inputs.
+Rosetta learns how a set of input files, whatever their format, is turned into an output
+document. It stores that knowledge as a reusable spec and replays it on new inputs. Figures are
+computed by code; the model only writes the text, and every number it cites is checked against
+those figures.
 
 ![Three input files go through spec.yaml and become both a PowerPoint slide and a Markdown report; next month, new files go through the same spec](docs/overview.png)
 
