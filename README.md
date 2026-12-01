@@ -13,10 +13,10 @@ those figures.
 
 ## How it works
 
+![Bind, Compute, Write, Check and Render: only Write uses the model, and Check sends a text back for one rewrite when it cites a number that was not computed](docs/pipeline.png)
+
 - **Spec**: a YAML file that declares the expected inputs (by role and file pattern), the
   figures to compute as declarative queries, and the pages of the output with their slots.
-- **Apply**: bind new files to the spec, compute every figure with pandas, let an LLM write the
-  text slots from those figures only, check that each number it cites was provided, then render.
 - **Learn** (in progress): draft the spec from example inputs and reference outputs.
 
 The workflows are LangGraph state graphs on top of LangChain chat models, so any provider
