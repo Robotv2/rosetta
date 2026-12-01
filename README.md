@@ -1,5 +1,9 @@
 ![rosetta. Learn it once. Replay anytime.](docs/banner.png)
 
+[![CI](https://github.com/Robotv2/rosetta/actions/workflows/ci.yml/badge.svg)](https://github.com/Robotv2/rosetta/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-6b7076)
+[![License: MIT](https://img.shields.io/badge/license-MIT-6b7076)](LICENSE)
+
 Rosetta learns how a set of input files is turned into an output document, stores that
 knowledge as a reusable spec, and replays it on new inputs.
 
