@@ -7,6 +7,8 @@ Inputs can be tables (CSV, Excel), documents (PDF, Word, PowerPoint, Markdown, t
 Outputs are rendered from a format-independent model, currently to Markdown and PowerPoint; an
 existing deck can serve as a template so that its layout and styling are kept.
 
+![Three input files go through spec.yaml and become both a PowerPoint slide and a Markdown report; next month, new files go through the same spec](docs/overview.png)
+
 ## How it works
 
 - **Spec**: a YAML file that declares the expected inputs (by role and file pattern), the
