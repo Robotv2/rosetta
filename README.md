@@ -1,4 +1,4 @@
-# Rosetta
+![rosetta. Learn it once. Replay anytime.](docs/banner.png)
 
 Rosetta learns how a set of input files is turned into an output document, stores that
 knowledge as a reusable spec, and replays it on new inputs.
