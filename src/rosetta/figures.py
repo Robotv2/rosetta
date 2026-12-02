@@ -126,7 +126,7 @@ def check_figure(
             f"{example.name}: computed {_show_frame(result)}; reference {_show_block(block)}; "
             f"{verdict}"
         )
-        fits = found if fits is None else _intersect(fits, found)
+        fits = found if fits is None else intersect_fits(fits, found)
     return FigureCheck(slot, fits or {}, lines)
 
 
@@ -202,7 +202,7 @@ def _normalize(text: str) -> str:
     return _SPACES.sub("", text).replace(chr(0x2212), "-").casefold()
 
 
-def _intersect(
+def intersect_fits(
     left: dict[Locale, ColumnFormats], right: dict[Locale, ColumnFormats]
 ) -> dict[Locale, ColumnFormats]:
     common = {}

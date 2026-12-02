@@ -1,12 +1,8 @@
-from pathlib import Path
 from typing import get_args
 
-import pandas as pd
 import pytest
+from sales_examples import example
 
-from rosetta.catalog import TableCatalog
-from rosetta.contracts import BoundInputs
-from rosetta.examples import Example
 from rosetta.figures import (
     FORMATS,
     Candidate,
@@ -17,26 +13,10 @@ from rosetta.figures import (
 from rosetta.formatting import ValueFormat
 from rosetta.output import ChartBlock, OutputDocument, Page, TableBlock, TextBlock, ValueBlock
 from rosetta.query import Aggregation, Filter, TableQuery
-from rosetta.readers import Table
 
 LATEST = Filter(column="month", op="eq", value="@latest")
 PREVIOUS = Filter(column="month", op="eq", value="@previous")
 REVENUE = Aggregation(column="revenue", function="sum", alias="revenue")
-
-
-def example(
-    name: str, revenue: list[float], blocks: list[TextBlock | ValueBlock | TableBlock | ChartBlock]
-) -> Example:
-    frame = pd.DataFrame(
-        {
-            "month": pd.to_datetime(["2026-10-01", "2026-10-01", "2026-11-01", "2026-11-01"]),
-            "region": ["North", "South", "North", "South"],
-            "revenue": revenue,
-        }
-    )
-    tables = TableCatalog([Table(name="sales", source=Path("sales.xlsx"), sheet=None, frame=frame)])
-    reference = OutputDocument("Review", "", [Page("", list(blocks))])
-    return Example(name, BoundInputs(tables=tables, documents={}, images={}), reference)
 
 
 def test_every_value_format_is_tried() -> None:
