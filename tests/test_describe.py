@@ -1,12 +1,12 @@
 from dataclasses import replace
 from pathlib import Path
 
-from fakes import ToolCallingChatModel
+from fakes import ToolCallingChatModel, call, turns
 from langchain_core.messages import AIMessage, HumanMessage
 from sales_examples import example
 
 from rosetta.classify import Layout, TextDraft, classify
-from rosetta.describe import describe_messages, describe_text, max_chars
+from rosetta.describe import describe_messages, describe_text, instruction_problems, max_chars
 from rosetta.documents import Document
 from rosetta.examples import Example
 from rosetta.figures import locales_for
@@ -71,8 +71,10 @@ def test_the_model_describes_the_text_and_picks_its_documents() -> None:
     )
     model = ToolCallingChatModel(respond=lambda messages: answer)
 
-    slot = describe_text(model, draft, items, layout)
+    described = describe_text(model, draft, items, layout)
 
+    assert described.problems == []
+    slot = described.slot
     assert slot.id == "comment"
     assert slot.instructions == "Comment on the revenue of the latest month in one sentence."
     assert slot.metrics == ["kpi"]
@@ -103,3 +105,51 @@ def test_the_messages_show_texts_figures_and_documents() -> None:
 def test_length_limits_leave_room_above_the_longest_text() -> None:
     assert max_chars(["x" * 100, "x" * 41]) == 120
     assert max_chars(["x" * 9]) == 20
+
+
+LONG = "**Coverage:** revenue.\n**Tone:** formal. " + "word " * 70
+GOOD = "Comment on the latest month revenue in one sentence."
+
+
+def test_long_or_formatted_instructions_are_rewritten_once() -> None:
+    items = examples()
+    draft, layout = draft_and_layout(items)
+    model = ToolCallingChatModel(
+        respond=turns(
+            call("TextDescription", 1, instructions=LONG),
+            call("TextDescription", 2, instructions=GOOD),
+        )
+    )
+
+    described = describe_text(model, draft, items, layout)
+
+    assert (described.slot.instructions, described.problems) == (GOOD, [])
+    assert len(model.calls) == 2
+    feedback = model.calls[1][-1]
+    assert isinstance(feedback, HumanMessage)
+    assert feedback.text.startswith("Your instructions were:\n**Coverage:**")
+    assert feedback.text.endswith(
+        "They have 74 words; the limit is 60. "
+        "Write plain sentences, without headings, lists or Markdown. Rewrite them."
+    )
+
+
+def test_problems_that_remain_are_reported() -> None:
+    items = examples()
+    draft, layout = draft_and_layout(items)
+    model = ToolCallingChatModel(
+        respond=turns(call("TextDescription", 1, instructions="Say revenue reached €8.4K."))
+    )
+
+    described = describe_text(model, draft, items, layout)
+
+    assert len(model.calls) == 2
+    assert described.slot.instructions == "Say revenue reached €8.4K."
+    assert described.problems == [
+        "Instructions of 'comment': These numbers come from the examples: 8.4. "
+        "Describe the figures without their values."
+    ]
+
+
+def test_counts_and_unrelated_numbers_are_fine_in_instructions() -> None:
+    assert instruction_problems("Write 2 sentences.", ["Revenue fell to €8.4K."], "en") == []

@@ -1,5 +1,7 @@
 import math
+import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -7,19 +9,31 @@ from pydantic import BaseModel, Field
 
 from rosetta.classify import Layout, TextDraft
 from rosetta.examples import Example
+from rosetta.numbers import allowed_values, extract_numbers, is_small_count, supported
 from rosetta.output import TableBlock, TextBlock, ValueBlock
 from rosetta.spec import TableSlot, TextSlot, ValueSlot
 
 EXCERPT_CHARS = 600
 LENGTH_MARGIN = 1.2
+MAX_INSTRUCTION_WORDS = 60
+MAX_ATTEMPTS = 2
 
 DESCRIBE_PROMPT = """You describe how a text of a document is written, so that it can be written
 again from new figures. You get the text as it appears in each example, the figures it cites and
 the documents available as context.
 
 Write instructions a writer can follow on new data: what the text covers, in which order, its
-tone and its length in sentences. Never copy a figure, a date or a name that belongs to one
-example. List the documents the text draws on, if any."""
+tone and its length in sentences. Answer in plain prose, one to three sentences, without
+headings, lists or Markdown. Never copy a figure, a date or a name that belongs to one example.
+List the documents the text draws on, if any."""
+
+_MARKDOWN = re.compile(r"\*\*|__|^\s*(?:#|[-*+] |\d+\. )", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class DescribedText:
+    slot: TextSlot
+    problems: list[str]
 
 
 class TextDescription(BaseModel):
@@ -37,22 +51,62 @@ class TextDescription(BaseModel):
 
 def describe_text(
     model: BaseChatModel, draft: TextDraft, examples: Sequence[Example], layout: Layout
-) -> TextSlot:
-    """Turn a text block into a slot the apply graph can write, with instructions from the model."""
+) -> DescribedText:
+    """Turn a text block into a slot the apply graph can write, with instructions from the model.
+
+    The instructions are checked like a written text: one rewrite is asked when they are long,
+    formatted or copy a figure; problems that remain are returned for the learn report.
+    """
+    messages = describe_messages(draft, examples, layout)
+    writer = model.with_structured_output(TextDescription)
+    for _ in range(MAX_ATTEMPTS):
+        description = TextDescription.model_validate(writer.invoke(messages))
+        instructions = description.instructions.strip()
+        problems = instruction_problems(instructions, draft.texts, layout.language)
+        if not problems:
+            break
+        messages = [
+            *messages[:2],
+            HumanMessage(
+                f"Your instructions were:\n{instructions}\n\n"
+                + " ".join(problems)
+                + " Rewrite them."
+            ),
+        ]
     roles = list(examples[0].bound.documents)
-    answer = model.with_structured_output(TextDescription).invoke(
-        describe_messages(draft, examples, layout)
-    )
-    description = TextDescription.model_validate(answer)
-    return TextSlot(
+    slot = TextSlot(
         id=draft.slot,
         kind="text",
-        instructions=description.instructions.strip(),
+        instructions=instructions,
         metrics=draft.metrics,
         inputs=[role for role in dict.fromkeys(description.inputs) if role in roles],
         max_chars=max_chars(draft.texts),
         target=draft.target,
     )
+    return DescribedText(slot, [f"Instructions of '{draft.slot}': {p}" for p in problems])
+
+
+def instruction_problems(instructions: str, texts: Sequence[str], language: str) -> list[str]:
+    """What makes instructions unfit to be replayed on new data."""
+    problems = []
+    words = len(instructions.split())
+    if words > MAX_INSTRUCTION_WORDS:
+        problems.append(f"They have {words} words; the limit is {MAX_INSTRUCTION_WORDS}.")
+    if "\n" in instructions or _MARKDOWN.search(instructions):
+        problems.append("Write plain sentences, without headings, lists or Markdown.")
+    allowed = allowed_values(texts, language)
+    copied = [
+        number.text
+        for number in extract_numbers(instructions, language)
+        if not is_small_count(number)
+        and any(supported(reading, allowed) for reading in number.readings)
+    ]
+    if copied:
+        problems.append(
+            f"These numbers come from the examples: {', '.join(dict.fromkeys(copied))}. "
+            "Describe the figures without their values."
+        )
+    return problems
 
 
 def describe_messages(

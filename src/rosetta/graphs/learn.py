@@ -65,6 +65,7 @@ class LearnState(TypedDict, total=False):
     searched: Annotated[list[str], operator.add]
     layout: Layout
     texts: Annotated[dict[str, TextSlot], _merge]
+    notes: Annotated[list[str], operator.add]
     spec: TransformationSpec
     score: Score
 
@@ -144,8 +145,8 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
         return tasks or "assemble"
 
     def describe(state: DescribeTask) -> dict[str, Any]:
-        slot = describe_text(model, state["draft"], state["examples"], state["layout"])
-        return {"texts": {slot.id: slot}}
+        described = describe_text(model, state["draft"], state["examples"], state["layout"])
+        return {"texts": {described.slot.id: described.slot}, "notes": described.problems}
 
     def assemble(state: LearnState) -> dict[str, Any]:
         spec = assemble_spec(
@@ -187,13 +188,20 @@ def learn_spec(
     if not pairs:
         raise LearnError("Learning needs at least one example")
     final = build_learn_graph(model).invoke(
-        {"pairs": list(pairs), "template": template, "found": {}, "searched": [], "texts": {}}
+        {
+            "pairs": list(pairs),
+            "template": template,
+            "found": {},
+            "searched": [],
+            "texts": {},
+            "notes": [],
+        }
     )
     return LearnResult(
         spec=final["spec"],
         score=final["score"],
         searched=sorted(final["searched"]),
-        notes=final["layout"].notes,
+        notes=[*final["layout"].notes, *final["notes"]],
     )
 
 
