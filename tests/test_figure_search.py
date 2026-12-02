@@ -171,3 +171,35 @@ def test_the_task_shows_the_label_of_a_value() -> None:
         "- november: Laptop revenue, latest month: '€8.4K'",
         "- december: Laptop revenue, latest month: '€13.2K'",
     ]
+
+
+def test_a_figure_can_be_computed_over_grouped_results() -> None:
+    by_region = {
+        "table": "sales",
+        "filters": [{"column": "month", "op": "eq", "value": "@latest"}],
+        "group_by": ["region"],
+        "aggregations": [{"column": "revenue", "function": "sum", "alias": "revenue"}],
+    }
+    items = examples()
+    for item, text in zip(items, ["€4.2K", "€6.6K"], strict=True):
+        item.reference.pages[0].blocks.append(
+            ValueBlock(slot="average", text=text, label="Average revenue per region")
+        )
+    model = ToolCallingChatModel(
+        respond=turns(
+            call(
+                "check_figure",
+                1,
+                source=by_region,
+                aggregations=[{"column": "revenue", "function": "mean"}],
+            ),
+            AIMessage("DONE"),
+        )
+    )
+
+    found = search_figure(model, items, "average", [("en", "EUR")])
+
+    assert found is not None
+    assert found.candidate.query is not None
+    assert found.candidate.query.source is not None
+    assert tool_replies(model)[0].endswith("MATCH on every example.")

@@ -28,6 +28,9 @@ reads exactly like the document in each one. Adjust and try again until one repo
 - Figures are often totals, averages or counts, filtered on a period or a category, grouped by
   a column for tables and charts, the change between two periods, or a combination such as
   (revenue - cost) / revenue.
+- To filter or aggregate figures that are already grouped, such as customers with two orders or
+  more or the average of regional totals, give the query a 'source': another query whose result
+  it reads instead of a table.
 - When a check reports a match, stop and reply DONE."""
 
 
