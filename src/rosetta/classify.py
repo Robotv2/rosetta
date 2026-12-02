@@ -56,9 +56,9 @@ def classify(examples: Sequence[Example], found: Mapping[str, Found]) -> Layout:
 
 def looks_like_figure(block: Block) -> bool:
     """Tables, charts and lines that are a number with at most a unit: '€8.4K', '12 orders'."""
-    if isinstance(block, TableBlock | ChartBlock | ValueBlock):
+    if isinstance(block, TableBlock | ChartBlock):
         return True
-    if not isinstance(block, TextBlock) or "\n" in block.text:
+    if not isinstance(block, TextBlock | ValueBlock) or "\n" in block.text:
         return False
     numbers = extract_numbers(block.text, "en")
     rest = block.text
@@ -105,7 +105,7 @@ class _Builder:
             return self.figure(block, figure)
         if isinstance(block, ImageBlock):
             return self.image(block)
-        if isinstance(block, TextBlock) and looks_like_figure(block):
+        if isinstance(block, TextBlock | ValueBlock) and looks_like_figure(block):
             self.notes.append(
                 f"No figure reproduces '{block.slot}' ({block.text}); it is left as it is"
             )

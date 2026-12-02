@@ -186,3 +186,8 @@ def test_what_looks_like_a_figure(block: Block, expected: bool) -> None:
 def test_a_short_sentence_with_a_number_is_a_text() -> None:
     assert not looks_like_figure(TextBlock(slot="a", text="Revenue fell to €8.4K."))
     assert looks_like_figure(TextBlock(slot="a", text="12 orders"))
+
+
+def test_a_labelled_value_is_a_figure_only_when_it_shows_a_number() -> None:
+    assert looks_like_figure(ValueBlock(slot="a", text="€99.9K", label="Mystery"))
+    assert not looks_like_figure(ValueBlock(slot="a", text="Finance", label="Owner"))
