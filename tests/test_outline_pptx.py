@@ -123,3 +123,11 @@ def test_slot_ids_are_unique_identifiers() -> None:
 def test_unsupported_reference_formats_are_rejected(tmp_path: Path) -> None:
     with pytest.raises(OutlineError, match=r"Cannot read the structure of notes\.txt"):
         read_outline(tmp_path / "notes.txt")
+
+
+def test_unreadable_presentations_are_reported(tmp_path: Path) -> None:
+    path = tmp_path / "broken.pptx"
+    path.write_bytes(b"not a zip archive")
+
+    with pytest.raises(OutlineError, match=r"broken\.pptx could not be read as a presentation"):
+        read_outline(path)

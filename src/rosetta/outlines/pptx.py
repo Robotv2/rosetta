@@ -1,15 +1,17 @@
 from collections.abc import Iterator
 from pathlib import Path
+from zipfile import BadZipFile
 
 from pptx import Presentation
 from pptx.enum.chart import XL_CHART_TYPE
+from pptx.exc import PythonPptxError
 from pptx.shapes.base import BaseShape
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.group import GroupShape
 from pptx.shapes.picture import Picture
 from pptx.shapes.shapetree import SlideShapes
 
-from rosetta.outlines.base import SlotIds
+from rosetta.outlines.base import OutlineError, SlotIds
 from rosetta.output import (
     Block,
     ChartBlock,
@@ -37,7 +39,12 @@ class PptxOutlineReader:
 
     def read(self, path: Path) -> OutputDocument:
         """Every named shape of every slide as a block, targeted by its shape name."""
-        presentation = Presentation(str(path))
+        try:
+            presentation = Presentation(str(path))
+        except (PythonPptxError, BadZipFile, KeyError) as error:
+            raise OutlineError(
+                f"{path.name} could not be read as a presentation: {error}"
+            ) from error
         ids = SlotIds()
         pages = []
         for slide in presentation.slides:
