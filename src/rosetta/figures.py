@@ -282,10 +282,11 @@ def _reads_as(value: Any, style: ValueFormat | None, locale: Locale, text: str) 
         shown = format_raw(value) if style is None else format_value(value, style, *locale)
     except (ValueError, TypeError, OverflowError):
         return False
-    return _normalize(shown) == _normalize(text)
+    return normalize_text(shown) == normalize_text(text)
 
 
-def _normalize(text: str) -> str:
+def normalize_text(text: str) -> str:
+    """Text as compared with a reference: no spaces, one kind of minus sign, no case."""
     return _SPACES.sub("", text).replace(chr(0x2212), "-").casefold()
 
 
