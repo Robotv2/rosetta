@@ -11,7 +11,8 @@ from pptx.shapes.group import GroupShape
 from pptx.shapes.picture import Picture
 from pptx.shapes.shapetree import SlideShapes
 
-from rosetta.outlines.base import OutlineError, SlotIds
+from rosetta.naming import UniqueIds
+from rosetta.outlines.base import OutlineError
 from rosetta.output import (
     Block,
     ChartBlock,
@@ -45,7 +46,7 @@ class PptxOutlineReader:
             raise OutlineError(
                 f"{path.name} could not be read as a presentation: {error}"
             ) from error
-        ids = SlotIds()
+        ids = UniqueIds()
         pages = []
         for slide in presentation.slides:
             title_shape = slide.shapes.title
@@ -70,7 +71,7 @@ def _shapes(shapes: SlideShapes | GroupShape) -> Iterator[BaseShape]:
             yield shape
 
 
-def _block(shape: BaseShape, ids: SlotIds) -> Block | None:
+def _block(shape: BaseShape, ids: UniqueIds) -> Block | None:
     target = f"shape:{shape.name}"
     if isinstance(shape, Picture):
         image = shape.image

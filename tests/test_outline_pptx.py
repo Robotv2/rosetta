@@ -5,7 +5,6 @@ import pytest
 from pptx.util import Inches
 
 from rosetta.outlines import OutlineError, read_outline
-from rosetta.outlines.base import SlotIds
 from rosetta.output import (
     ChartBlock,
     ImageBlock,
@@ -105,18 +104,6 @@ def test_title_is_the_page_title_and_empty_shapes_are_skipped(tmp_path: Path) ->
     assert document.pages[0].title == "Sales review"
     assert list(document.blocks()) == [
         TextBlock(slot="note", target="shape:Note", text="Prepared by finance")
-    ]
-
-
-def test_slot_ids_are_unique_identifiers() -> None:
-    ids = SlotIds()
-
-    assert [ids.new(name) for name in ["KPI 1", "KPI 1", "Comment", "1st chart", "--"]] == [
-        "kpi_1",
-        "kpi_1_2",
-        "comment",
-        "block_1st_chart",
-        "block",
     ]
 
 

@@ -2,7 +2,8 @@ import mimetypes
 import re
 from pathlib import Path
 
-from rosetta.outlines.base import OutlineError, SlotIds
+from rosetta.naming import UniqueIds
+from rosetta.outlines.base import OutlineError
 from rosetta.output import (
     Block,
     ChartBlock,
@@ -28,7 +29,7 @@ class MarkdownOutlineReader:
 
     def read(self, path: Path) -> OutputDocument:
         """Paragraphs, bullet values, tables and images, in reading order; '##' starts a page."""
-        ids = SlotIds()
+        ids = UniqueIds()
         title = ""
         pages = [Page("", [])]
         chunks = _chunks(path.read_text(encoding="utf-8"))
@@ -76,7 +77,7 @@ def _chunks(text: str) -> list[list[str]]:
     return chunks
 
 
-def _bullet(line: str, ids: SlotIds) -> Block:
+def _bullet(line: str, ids: UniqueIds) -> Block:
     item = _BULLET.match(line)
     assert item is not None
     value = _VALUE.match(item.group(1))
@@ -97,12 +98,12 @@ def _rows(chunk: list[str]) -> list[list[str]]:
     return rows
 
 
-def _table(chunk: list[str], ids: SlotIds) -> TableBlock:
+def _table(chunk: list[str], ids: UniqueIds) -> TableBlock:
     rows = _rows(chunk)
     return TableBlock(slot=ids.new("table"), columns=rows[0], rows=rows[1:])
 
 
-def _chart(chunk: list[str], kind: str, ids: SlotIds) -> ChartBlock | None:
+def _chart(chunk: list[str], kind: str, ids: UniqueIds) -> ChartBlock | None:
     header, *rows = _rows(chunk)
     try:
         values = [[float(cell) for cell in row[1:]] for row in rows]
@@ -117,7 +118,7 @@ def _chart(chunk: list[str], kind: str, ids: SlotIds) -> ChartBlock | None:
     )
 
 
-def _image(name: str, path: Path, ids: SlotIds) -> ImageBlock:
+def _image(name: str, path: Path, ids: UniqueIds) -> ImageBlock:
     if not path.is_file():
         raise OutlineError(f"Image '{name}' points to {path}, which does not exist")
     mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
