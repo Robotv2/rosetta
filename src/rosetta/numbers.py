@@ -58,16 +58,11 @@ def check_text(
     """Problems that make a generated text unacceptable, as feedback the model can act on."""
     if not text.strip():
         return ["The text is empty."]
-    allowed = [
-        reading.value
-        for chunk in context
-        for number in extract_numbers(chunk, language)
-        for reading in number.readings
-    ]
+    allowed = allowed_values(context, language)
     unknown = [
         number.text
         for number in extract_numbers(text, language)
-        if not any(_supported(reading, allowed) for reading in number.readings)
+        if not any(supported(reading, allowed) for reading in number.readings)
     ]
     problems = []
     if unknown:
@@ -94,7 +89,23 @@ def _written(identifier: str, text: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(identifier)}(?!\w)", text, re.IGNORECASE) is not None
 
 
-def _supported(reading: Reading, allowed: list[Decimal]) -> bool:
+def allowed_values(context: Sequence[str], language: str) -> list[Decimal]:
+    return [
+        reading.value
+        for chunk in context
+        for number in extract_numbers(chunk, language)
+        for reading in number.readings
+    ]
+
+
+def is_small_count(number: CitedNumber) -> bool:
+    return all(
+        reading.decimals == 0 and reading.value <= SMALL_COUNT for reading in number.readings
+    )
+
+
+def supported(reading: Reading, allowed: list[Decimal]) -> bool:
+    """A cited number is supported by a figure it equals once rounded to the cited precision."""
     if reading.decimals == 0 and reading.value <= SMALL_COUNT:
         return True
     step = Decimal(1).scaleb(-reading.decimals)
