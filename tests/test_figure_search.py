@@ -107,7 +107,12 @@ def test_changes_are_checked_as_a_formula_over_two_queries() -> None:
         item.reference.pages[0].blocks.append(TextBlock(slot="change", text=text))
     model = ToolCallingChatModel(
         respond=turns(
-            call("check_formula", 1, op="pct_change", value=LATEST_SUM, base=previous),
+            call(
+                "check_expression",
+                1,
+                expression="(latest - previous) / previous",
+                figures={"latest": LATEST_SUM, "previous": previous},
+            ),
             AIMessage("DONE"),
         )
     )

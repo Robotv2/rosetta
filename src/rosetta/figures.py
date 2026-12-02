@@ -2,13 +2,14 @@ import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Self
+from typing import Any, Self
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rosetta.catalog import TableCatalog
 from rosetta.examples import Example
+from rosetta.expressions import names_in, rename
 from rosetta.formatting import ValueFormat, format_value
 from rosetta.metrics import evaluate_metrics
 from rosetta.output import Block, ChartBlock, OutputDocument, TableBlock, TextBlock, ValueBlock
@@ -40,28 +41,41 @@ ColumnFormats = tuple[frozenset[ValueFormat | None], ...]
 _SPACES = re.compile(r"[\s" + chr(0xA0) + chr(0x202F) + "]+")
 
 
-_OPERATIONS = {
-    "pct_change": "({value} - {base}) / {base}",
-    "difference": "{value} - {base}",
-    "ratio": "{value} / {base}",
-}
+class InlineExpression(BaseModel):
+    """Arithmetic over named figures, each computed by its own query."""
 
-
-class InlineFormula(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    op: Literal["pct_change", "difference", "ratio"]
-    value: TableQuery
-    base: TableQuery
+    expression: str = Field(
+        description="Arithmetic over the names in 'figures', e.g. '(revenue - cost) / revenue'."
+    )
+    figures: dict[str, TableQuery] = Field(
+        description="Each name used in the expression, with the query computing its value."
+    )
+
+    @model_validator(mode="after")
+    def _names_match(self) -> Self:
+        used = set(names_in(self.expression))
+        if used != set(self.figures):
+            missing = sorted(used - set(self.figures))
+            unused = sorted(set(self.figures) - used)
+            raise ValueError(
+                f"Every name of the expression needs a query in 'figures' (missing: {missing}, "
+                f"unused: {unused})"
+            )
+        for key in self.figures:
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
+                raise ValueError(f"Figure names are lowercase identifiers, got '{key}'")
+        return self
 
 
 class Candidate(BaseModel):
-    """A figure proposed to reproduce part of a reference: a query, or a formula over two."""
+    """A figure proposed to reproduce part of a reference: a query, or an expression over some."""
 
     model_config = ConfigDict(extra="forbid")
 
     query: TableQuery | None = None
-    formula: InlineFormula | None = None
+    formula: InlineExpression | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
@@ -70,21 +84,16 @@ class Candidate(BaseModel):
         return self
 
     def metrics(self, name: str) -> list[Metric]:
-        """The spec metrics that compute this figure under the given name."""
+        """The spec metrics that compute this figure under the given name, operands first."""
         if self.query is not None:
             return [Metric(name=name, query=self.query)]
         assert self.formula is not None
-        value, base = f"{name}_value", f"{name}_base"
-        return [
-            Metric(name=value, query=self.formula.value),
-            Metric(name=base, query=self.formula.base),
-            Metric(
-                name=name,
-                formula=Formula(
-                    expression=_OPERATIONS[self.formula.op].format(value=value, base=base)
-                ),
-            ),
+        names = {key: f"{name}_{key}" for key in self.formula.figures}
+        operands = [
+            Metric(name=names[key], query=query) for key, query in self.formula.figures.items()
         ]
+        expression = rename(self.formula.expression, names)
+        return [*operands, Metric(name=name, formula=Formula(expression=expression))]
 
     def compute(self, tables: TableCatalog) -> pd.DataFrame:
         return evaluate_metrics(self.metrics("figure"), tables)["figure"]

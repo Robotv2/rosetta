@@ -6,7 +6,7 @@ from sales_examples import example
 from rosetta.figures import (
     FORMATS,
     Candidate,
-    InlineFormula,
+    InlineExpression,
     check_figure,
     locales_for,
 )
@@ -71,21 +71,28 @@ def test_a_formula_reproduces_a_signed_change() -> None:
         example("december", [4800, 3600.5, 8600, 4600], [ValueBlock(slot="change", text="+57.1%")]),
     ]
     change = Candidate(
-        formula=InlineFormula(
-            op="pct_change",
-            value=TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]),
-            base=TableQuery(table="sales", filters=[PREVIOUS], aggregations=[REVENUE]),
+        formula=InlineExpression(
+            expression="(latest - previous) / previous",
+            figures={
+                "latest": TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]),
+                "previous": TableQuery(table="sales", filters=[PREVIOUS], aggregations=[REVENUE]),
+            },
         )
     )
 
     check = check_figure(change, examples, "change", [("en", "EUR")])
 
     assert check.fits == {("en", "EUR"): (frozenset({"percent_signed"}),)}
-    assert [metric.name for metric in change.metrics("revenue_change")] == [
-        "revenue_change_value",
-        "revenue_change_base",
+    metrics = change.metrics("revenue_change")
+    assert [metric.name for metric in metrics] == [
+        "revenue_change_latest",
+        "revenue_change_previous",
         "revenue_change",
     ]
+    assert metrics[-1].formula is not None
+    assert metrics[-1].formula.expression == (
+        "(revenue_change_latest - revenue_change_previous) / revenue_change_previous"
+    )
 
 
 def test_tables_match_cell_by_cell() -> None:
@@ -283,3 +290,38 @@ def test_a_right_shape_gets_no_advice() -> None:
     total = Candidate(query=TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]))
 
     assert check_figure(total, [november], "kpi", [("en", "EUR")]).advice == ""
+
+
+def test_a_margin_is_an_expression_over_two_queries() -> None:
+    november = example("november", [9000, 8100, 4800, 3600.5], [TextBlock(slot="m", text="100.0%")])
+    margin = Candidate(
+        formula=InlineExpression(
+            expression="(revenue - cost) / revenue",
+            figures={
+                "revenue": TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]),
+                "cost": TableQuery(
+                    table="sales",
+                    filters=[LATEST, Filter(column="revenue", op="lt", value=0)],
+                    aggregations=[REVENUE],
+                ),
+            },
+        )
+    )
+
+    assert check_figure(margin, [november], "m", [("en", "EUR")]).ok
+
+
+@pytest.mark.parametrize(
+    ("expression", "figures", "message"),
+    [
+        ("a / b", {"a"}, r"missing: \['b'\]"),
+        ("a", {"a", "b"}, r"unused: \['b'\]"),
+        ("Revenue", {"Revenue"}, "lowercase identifiers"),
+    ],
+)
+def test_expression_names_must_match_their_queries(
+    expression: str, figures: set[str], message: str
+) -> None:
+    query = TableQuery(table="sales", aggregations=[REVENUE])
+    with pytest.raises(ValueError, match=message):
+        InlineExpression(expression=expression, figures=dict.fromkeys(figures, query))

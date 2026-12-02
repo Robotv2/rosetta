@@ -5,7 +5,7 @@ import pandas as pd
 
 from rosetta.catalog import TableCatalog
 from rosetta.examples import Example
-from rosetta.figures import Candidate, ColumnFormats, InlineFormula, Locale, fit, intersect_fits
+from rosetta.figures import Candidate, ColumnFormats, InlineExpression, Locale, fit, intersect_fits
 from rosetta.query import AggregateFunction, Aggregation, Filter, QueryError, TableQuery
 
 FUNCTIONS: tuple[AggregateFunction, ...] = ("sum", "mean", "count", "min", "max")
@@ -73,13 +73,13 @@ def obvious_candidates(tables: TableCatalog) -> Iterator[Candidate]:
             latest, previous = ([Filter(column=period, op="eq", value=s)] for s in _SELECTORS)
             for column in numeric:
                 for function in FUNCTIONS:
-                    for op in ("pct_change", "difference"):
+                    figures = {
+                        "latest": _query(name, latest, column, function),
+                        "previous": _query(name, previous, column, function),
+                    }
+                    for expression in ("(latest - previous) / previous", "latest - previous"):
                         yield Candidate(
-                            formula=InlineFormula(
-                                op=op,
-                                value=_query(name, latest, column, function),
-                                base=_query(name, previous, column, function),
-                            )
+                            formula=InlineExpression(expression=expression, figures=figures)
                         )
 
         for group in [*groups, *periods]:

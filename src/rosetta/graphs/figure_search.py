@@ -9,7 +9,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.errors import GraphRecursionError
 
 from rosetta.examples import Example
-from rosetta.figures import Candidate, InlineFormula, Locale, check_figure, describe_block
+from rosetta.figures import Candidate, InlineExpression, Locale, check_figure, describe_block
 from rosetta.query import TableQuery
 from rosetta.search import Found
 from rosetta.tools import build_table_tools, explain_validation_error
@@ -19,14 +19,15 @@ MAX_STEPS = 40
 SEARCH_PROMPT = """You find how a number shown in a finished document was computed from tables.
 
 Explore the tables with the tools, form a hypothesis, then check it: check_figure takes the same
-arguments as query_table, check_formula compares two such queries (a change or a ratio). Both
-compute the figure on every example and say whether it reads exactly like the document in each
-one. Adjust and try again until one of them reports a match.
+arguments as query_table; check_expression computes arithmetic over several such queries, for a
+change, a share, a rate or a margin. Both compute the figure on every example and say whether it
+reads exactly like the document in each one. Adjust and try again until one reports a match.
 
 - The same computation must work on every example, and on future files: pick periods with the
   relative selectors '@latest', '@previous' or '@latest-N', never with a fixed date.
 - Figures are often totals, averages or counts, filtered on a period or a category, grouped by
-  a column for tables and charts, or the change between two periods.
+  a column for tables and charts, the change between two periods, or a combination such as
+  (revenue - cost) / revenue.
 - When a check reports a match, stop and reply DONE."""
 
 
@@ -93,16 +94,17 @@ def _check_tools(
         """
         return check(Candidate(query=TableQuery.model_validate(fields)))
 
-    @tool("check_formula", args_schema=InlineFormula)
-    def check_formula(**fields: Any) -> str:
-        """Compute op(value, base) on every example and compare it with the block in each document.
+    @tool("check_expression", args_schema=InlineExpression)
+    def check_expression(**fields: Any) -> str:
+        """Compute an expression on every example and compare it with the block in each document.
 
-        'value' and 'base' each take the same arguments as query_table. pct_change gives
-        (value - base) / base, difference gives value - base, ratio gives value / base.
+        'expression' is arithmetic (+ - * / and parentheses) over names; 'figures' gives, for
+        each name, a query with the same arguments as query_table. A change between periods is
+        '(latest - previous) / previous', a margin '(revenue - cost) / revenue'.
         """
-        return check(Candidate(formula=InlineFormula.model_validate(fields)))
+        return check(Candidate(formula=InlineExpression.model_validate(fields)))
 
-    tools: list[BaseTool] = [check_query, check_formula]
+    tools: list[BaseTool] = [check_query, check_expression]
     for check_tool in tools:
         check_tool.handle_tool_error = True
         check_tool.handle_validation_error = explain_validation_error

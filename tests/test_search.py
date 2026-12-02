@@ -62,7 +62,7 @@ def test_obvious_figures_are_found_on_every_example() -> None:
     assert [(a.column, a.function) for a in kpi.aggregations] == [("revenue", "sum")]
     assert found["kpi"].fits[("en", "EUR")] == (frozenset({"compact_currency"}),)
     change = found["change"].candidate.formula
-    assert change is not None and change.op == "pct_change"
+    assert change is not None and change.expression == "(latest - previous) / previous"
     regions = found["regions"].candidate.query
     assert regions is not None
     assert (regions.group_by, regions.sort_by, regions.descending) == (["region"], [], False)
