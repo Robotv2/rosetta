@@ -1,10 +1,14 @@
 from pathlib import Path
 
 from rosetta.outlines.base import OutlineError, OutlineReader
+from rosetta.outlines.markdown import MarkdownOutlineReader
 from rosetta.outlines.pptx import PptxOutlineReader
 from rosetta.output import OutputDocument
 
-READERS: dict[str, OutlineReader] = {reader.suffix: reader for reader in [PptxOutlineReader()]}
+READERS: dict[str, OutlineReader] = {
+    ".md": MarkdownOutlineReader(),
+    ".pptx": PptxOutlineReader(),
+}
 
 __all__ = ["READERS", "OutlineError", "OutlineReader", "read_outline"]
 
