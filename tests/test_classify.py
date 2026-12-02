@@ -1,9 +1,10 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from sales_examples import example
 
-from rosetta.classify import Layout, TextDraft, choose_locale, classify
+from rosetta.classify import Layout, TextDraft, choose_locale, classify, looks_like_figure
 from rosetta.examples import Example
 from rosetta.figures import locales_for
 from rosetta.images import Image
@@ -142,3 +143,46 @@ def test_blocks_nobody_can_explain_are_reported() -> None:
 
 def test_without_figures_the_locale_defaults_to_english_and_euro() -> None:
     assert choose_locale({}) == ("en", "EUR")
+
+
+def test_a_number_no_figure_explains_is_left_as_it_is() -> None:
+    items = [
+        replace(
+            item,
+            reference=replace(
+                item.reference,
+                pages=[
+                    replace(
+                        item.reference.pages[0],
+                        blocks=[*item.reference.pages[0].blocks, TextBlock(slot="odd", text=text)],
+                    )
+                ],
+            ),
+        )
+        for item, text in zip(examples(), ["€4.1K", "€7.7K"], strict=True)
+    ]
+
+    layout = learn_layout(items)
+
+    assert "No figure reproduces 'odd' (€4.1K); it is left as it is" in layout.notes
+    assert all(getattr(slot, "id", None) != "odd" for slot in layout.pages[0].slots)
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"),
+    [
+        (TextBlock(slot="a", text="€8.4K"), True),
+        (TextBlock(slot="a", text="+57.4%"), True),
+        (TextBlock(slot="a", text="Sales review"), False),
+        (TextBlock(slot="a", text="Revenue rose 57.4% in December, driven by the North."), False),
+        (TableBlock(slot="a", columns=["x"], rows=[]), True),
+        (ImageBlock(slot="a", name="a.png", mime_type="image/png", data=b""), False),
+    ],
+)
+def test_what_looks_like_a_figure(block: Block, expected: bool) -> None:
+    assert looks_like_figure(block) is expected
+
+
+def test_a_short_sentence_with_a_number_is_a_text() -> None:
+    assert not looks_like_figure(TextBlock(slot="a", text="Revenue fell to €8.4K."))
+    assert looks_like_figure(TextBlock(slot="a", text="12 orders"))

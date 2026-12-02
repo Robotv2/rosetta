@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -11,6 +12,8 @@ from rosetta.search import Found
 from rosetta.spec import ChartSlot, ImageSlot, Metric, Slot, StaticSlot, TableSlot, ValueSlot
 
 STATIC_MAX_CHARS = 60
+FIGURE_MAX_WORDS = 2
+_WORDS = re.compile(r"[^\W\d_]+")
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,19 @@ def classify(examples: Sequence[Example], found: Mapping[str, Found]) -> Layout:
     return Layout(language, currency, builder.metrics, pages, builder.notes)
 
 
+def looks_like_figure(block: Block) -> bool:
+    """Tables, charts and lines that are a number with at most a unit: '€8.4K', '12 orders'."""
+    if isinstance(block, TableBlock | ChartBlock | ValueBlock):
+        return True
+    if not isinstance(block, TextBlock) or "\n" in block.text:
+        return False
+    numbers = extract_numbers(block.text, "en")
+    rest = block.text
+    for number in numbers:
+        rest = rest.replace(number.text, " ")
+    return bool(numbers) and len(_WORDS.findall(rest)) <= FIGURE_MAX_WORDS
+
+
 def choose_locale(found: Mapping[str, Found]) -> Locale:
     """The language and currency that let the most figures read like the reference."""
     votes = Counter(locale for figure in found.values() for locale in figure.fits)
@@ -89,6 +105,11 @@ class _Builder:
             return self.figure(block, figure)
         if isinstance(block, ImageBlock):
             return self.image(block)
+        if isinstance(block, TextBlock) and looks_like_figure(block):
+            self.notes.append(
+                f"No figure reproduces '{block.slot}' ({block.text}); it is left as it is"
+            )
+            return None
         if isinstance(block, TextBlock | ValueBlock):
             texts = [other.text for other in blocks if isinstance(other, TextBlock | ValueBlock)]
             return self.text(block, texts)
