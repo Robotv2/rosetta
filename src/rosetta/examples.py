@@ -1,10 +1,17 @@
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from rosetta.contracts import InputContractError, bind_inputs, contract_from_profile
+from rosetta.contracts import (
+    BoundInputs,
+    InputContractError,
+    bind_inputs,
+    contract_from_profile,
+)
 from rosetta.naming import UniqueIds
+from rosetta.output import OutputDocument
 from rosetta.profiling import profile_document, profile_image, profile_table
 from rosetta.sources import InputSet
 from rosetta.spec import InputContract
@@ -12,6 +19,15 @@ from rosetta.spec import InputContract
 
 class LearnError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Example:
+    """One pair to learn from: the bound input files and the document made from them."""
+
+    name: str
+    bound: BoundInputs
+    reference: OutputDocument
 
 
 def draft_contracts(examples: Sequence[InputSet]) -> list[InputContract]:
