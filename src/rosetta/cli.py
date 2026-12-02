@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from rosetta.config import get_settings
 from rosetta.contracts import bind_inputs
 from rosetta.formatting import format_value
 from rosetta.graphs.apply import apply_spec
+from rosetta.graphs.learn import Pair, learn_spec
 from rosetta.llm import chat_model
 from rosetta.metrics import evaluate_metrics, scalar
 from rosetta.outlines import read_outline
@@ -28,7 +30,7 @@ from rosetta.profiling import format_value as format_raw
 from rosetta.readers import InputError
 from rosetta.renderers import render as render_document
 from rosetta.sources import load_inputs
-from rosetta.spec import Metric, OutputSpec, load_spec
+from rosetta.spec import Metric, OutputSpec, TextSlot, load_spec, save_spec
 
 app = typer.Typer(
     name="rosetta",
@@ -201,6 +203,71 @@ def apply(
         typer.echo(f"Review {issue}", err=True)
     if result.issues:
         raise typer.Exit(code=2)
+
+
+@app.command()
+def learn(
+    examples: Annotated[
+        list[Path],
+        typer.Argument(
+            exists=True,
+            help="Pairs of an input folder (or file) and the document made from it.",
+        ),
+    ],
+    output: Annotated[Path, typer.Option("--output", "-o", dir_okay=False, help="Spec to write.")],
+    model: Annotated[
+        str | None, typer.Option("--model", help="Overrides ROSETTA_MODEL, e.g. openai:gpt-4.1.")
+    ] = None,
+) -> None:
+    """Learn a spec from examples: input files and the document that was made from them.
+
+    Exit code 2 means the spec was written but some blocks could not be learned.
+    """
+    if len(examples) % 2:
+        typer.echo("Error: give pairs of paths: inputs, then the document made from them", err=True)
+        raise typer.Exit(code=1)
+    pairs = [
+        Pair(inputs, reference)
+        for inputs, reference in zip(examples[::2], examples[1::2], strict=True)
+    ]
+    try:
+        chat = chat_model(get_settings(), model)
+        result = learn_spec(chat, pairs, _relative(pairs[0].reference, output.parent))
+        save_spec(result.spec, output)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    except Exception as error:
+        # Provider SDKs raise their own exception types (authentication, rate limits, network).
+        typer.echo(f"Error: the model call failed ({type(error).__name__}: {error})", err=True)
+        raise typer.Exit(code=1) from error
+
+    slots = result.spec.output.slots
+    texts = sum(1 for slot in slots if isinstance(slot, TextSlot))
+    score = result.score
+    lines = [
+        f"Wrote {output}",
+        f"  {len(slots)} slots: {len(slots) - texts} rebuilt by code, {texts} written by the model",
+    ]
+    if result.searched:
+        lines.append(f"  Found by the search agent: {', '.join(result.searched)}")
+    lines.append(
+        f"  Replayed on the examples: {score.reproduced} of {score.total} blocks "
+        "identical to the references"
+    )
+    typer.echo("\n".join(lines))
+    for problem in [*result.notes, *score.misses]:
+        typer.echo(f"Review {problem}", err=True)
+    if result.notes or score.misses:
+        raise typer.Exit(code=2)
+
+
+def _relative(path: Path, start: Path) -> str:
+    try:
+        return Path(os.path.relpath(path, start)).as_posix()
+    except ValueError:
+        # Windows cannot express a path on another drive relatively.
+        return path.resolve().as_posix()
 
 
 def _template_path(output: OutputSpec, spec_path: Path, chosen_format: str) -> Path | None:
