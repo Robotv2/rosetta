@@ -1,8 +1,8 @@
 import re
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rosetta.catalog import TableCatalog
 
@@ -47,11 +47,19 @@ class Aggregation(BaseModel):
 
 
 class TableQuery(BaseModel):
-    """Read-only query over one table: filter, then aggregate or select, then sort and limit."""
+    """Read-only query over one table: filter, then aggregate or select, then sort and limit.
+
+    Instead of a table, a query can read the result of another query given as its source,
+    to filter or aggregate figures that are already grouped (customers with 2 orders or more).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    table: str = Field(description="Table name, as returned by list_tables.")
+    table: str | None = Field(default=None, description="Table name, as returned by list_tables.")
+    source: "TableQuery | None" = Field(
+        default=None,
+        description="A query whose result is read instead of a table; it cannot have a source.",
+    )
     filters: list[Filter] = Field(default_factory=list, description="Combined with AND.")
     group_by: list[str] = Field(default_factory=list)
     aggregations: list[Aggregation] = Field(default_factory=list)
@@ -65,9 +73,32 @@ class TableQuery(BaseModel):
     descending: bool = False
     limit: int | None = Field(default=None, ge=1)
 
+    @model_validator(mode="after")
+    def _one_input(self) -> Self:
+        if (self.table is None) == (self.source is None):
+            raise ValueError("Give exactly one of 'table' or 'source'")
+        if self.source is not None and self.source.source is not None:
+            raise ValueError("A source query reads a table; queries nest one level only")
+        return self
+
+    @property
+    def root_table(self) -> str:
+        """The table this query reads in the end, through its source if it has one."""
+        return self.source.root_table if self.source is not None else str(self.table)
+
+    @property
+    def label(self) -> str:
+        return f"'{self.table}'" if self.table is not None else "the source result"
+
 
 def run_query(catalog: TableCatalog, query: TableQuery) -> pd.DataFrame:
-    frame = catalog.get(query.table).frame
+    if query.source is not None:
+        return run_on(run_query(catalog, query.source), query)
+    return run_on(catalog.get(str(query.table)).frame, query)
+
+
+def run_on(frame: pd.DataFrame, query: TableQuery) -> pd.DataFrame:
+    """Run the steps of a query on a frame already read from its table or its source."""
     validate_query(frame, query)
 
     original = frame
@@ -90,7 +121,7 @@ def validate_query(frame: pd.DataFrame, query: TableQuery) -> None:
     referenced = [condition.column for condition in query.filters]
     referenced += query.group_by + query.columns
     referenced += [aggregation.column for aggregation in query.aggregations]
-    _require_columns(frame, referenced, query.table)
+    _require_columns(frame, referenced, query.label)
 
     if query.group_by and not query.aggregations:
         raise QueryError("group_by needs at least one aggregation")
@@ -109,7 +140,24 @@ def validate_query(frame: pd.DataFrame, query: TableQuery) -> None:
             raise QueryError(f"Cannot compute {function} of non-numeric column '{column}'")
 
     result_columns = query.group_by + output_names if query.aggregations else None
-    _require_columns(frame, query.sort_by, query.table, result_columns)
+    _require_columns(frame, query.sort_by, query.label, result_columns)
+
+
+def result_shape(frame: pd.DataFrame, query: TableQuery) -> pd.DataFrame:
+    """An empty frame with the columns and types the query would return, without running it."""
+    validate_query(frame, query)
+    if not query.aggregations:
+        return frame[query.columns].iloc[:0] if query.columns else frame.iloc[:0]
+    columns = {column: frame[column].iloc[:0] for column in query.group_by}
+    for aggregation in query.aggregations:
+        values = frame[aggregation.column]
+        if aggregation.function in ("count", "nunique"):
+            columns[aggregation.output_name] = pd.Series(dtype="int64")
+        elif aggregation.function in _NUMERIC_FUNCTIONS:
+            columns[aggregation.output_name] = pd.Series(dtype="float64")
+        else:
+            columns[aggregation.output_name] = values.iloc[:0]
+    return pd.DataFrame(columns)
 
 
 def _require_columns(
@@ -122,7 +170,7 @@ def _require_columns(
     missing = [column for column in columns if column not in known]
     if missing:
         raise QueryError(
-            f"Unknown column(s) {missing} in '{table}'. Available columns: {', '.join(known)}"
+            f"Unknown column(s) {missing} in {table}. Available columns: {', '.join(known)}"
         )
 
 

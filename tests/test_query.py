@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from rosetta.catalog import TableCatalog, UnknownTableError
-from rosetta.query import QueryError, TableQuery, run_query, validate_query
+from rosetta.query import QueryError, TableQuery, result_shape, run_query, validate_query
 from rosetta.readers import Table
 
 
@@ -230,3 +230,70 @@ def test_selectors_pass_validation_without_data() -> None:
     )
 
     validate_query(frame, selector_query)
+
+
+BY_REGION = {
+    "table": "sales",
+    "group_by": ["region"],
+    "aggregations": [
+        {"column": "revenue", "function": "sum", "alias": "revenue"},
+        {"column": "units", "function": "count", "alias": "orders"},
+    ],
+}
+
+
+def test_a_query_can_read_the_result_of_another(catalog: TableCatalog) -> None:
+    big_regions = TableQuery.model_validate(
+        {
+            "source": BY_REGION,
+            "filters": [{"column": "orders", "op": "ge", "value": 3}],
+            "aggregations": [{"column": "revenue", "function": "sum"}],
+        }
+    )
+
+    assert run_query(catalog, big_regions).iat[0, 0] == 31_200.0
+    assert big_regions.root_table == "sales"
+
+
+def test_relative_selectors_work_inside_a_source(catalog: TableCatalog) -> None:
+    latest = {**BY_REGION, "filters": [{"column": "month", "op": "eq", "value": "@previous"}]}
+    average = TableQuery.model_validate(
+        {"source": latest, "aggregations": [{"column": "revenue", "function": "mean"}]}
+    )
+
+    assert run_query(catalog, average).iat[0, 0] == (14_400.0 + 2_700.0) / 2
+
+
+def test_unknown_columns_of_a_source_are_named(catalog: TableCatalog) -> None:
+    wrong = TableQuery.model_validate(
+        {"source": BY_REGION, "aggregations": [{"column": "units", "function": "sum"}]}
+    )
+
+    with pytest.raises(QueryError, match=r"Unknown column\(s\) \['units'\] in the source result"):
+        run_query(catalog, wrong)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({}, "exactly one of 'table' or 'source'"),
+        ({"table": "sales", "source": BY_REGION}, "exactly one of 'table' or 'source'"),
+        ({"source": {"source": BY_REGION}}, "nest one level only"),
+    ],
+)
+def test_a_query_reads_one_table_or_one_source(fields: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        TableQuery.model_validate(fields)
+
+
+def test_the_shape_of_a_result_is_known_without_running_it(catalog: TableCatalog) -> None:
+    frame = catalog.get("sales").frame
+
+    shape = result_shape(frame, TableQuery.model_validate(BY_REGION))
+
+    assert shape.empty
+    assert {name: str(dtype) for name, dtype in shape.dtypes.items()} == {
+        "region": str(frame["region"].dtype),
+        "revenue": "float64",
+        "orders": "int64",
+    }

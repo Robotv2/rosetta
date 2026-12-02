@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from rosetta.expressions import names_in
 from rosetta.formatting import ValueFormat
 from rosetta.profiling import LogicalType
-from rosetta.query import QueryError, TableQuery, validate_query
+from rosetta.query import QueryError, TableQuery, result_shape, validate_query
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
 OutputFormat = Literal["markdown", "pptx"]
@@ -254,7 +254,7 @@ class TransformationSpec(_StrictModel):
                         )
                 continue
             assert metric.query is not None
-            role = metric.query.table
+            role = metric.query.root_table
             contract = contracts.get(role)
             if contract is None:
                 problems.append(f"Metric '{metric.name}' reads unknown input '{role}'")
@@ -265,7 +265,10 @@ class TransformationSpec(_StrictModel):
                 )
             elif contract.columns:
                 try:
-                    validate_query(empty_frame(contract.columns), metric.query)
+                    frame = empty_frame(contract.columns)
+                    if metric.query.source is not None:
+                        frame = result_shape(frame, metric.query.source)
+                    validate_query(frame, metric.query)
                 except QueryError as error:
                     problems.append(f"Metric '{metric.name}': {error}")
         try:

@@ -188,7 +188,7 @@ def advise(
         if isinstance(block, TableBlock) and columns != len(block.columns):
             return f"This block has {len(block.columns)} columns, your result has {columns}."
         return ""
-    if not query.group_by:
+    if not query.group_by and query.table is not None:
         column = _label_column(labels, tables.get(query.table).frame, language)
         if column is None:
             return f"This block has {len(labels)} rows: group the rows with group_by."

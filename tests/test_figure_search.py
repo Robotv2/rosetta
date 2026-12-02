@@ -97,7 +97,7 @@ def test_invalid_proposals_are_explained_to_the_model() -> None:
     found = search_figure(model, examples(), "kpi", [("en", "EUR")])
 
     assert found is not None
-    assert tool_replies(model)[0] == "Invalid arguments: table: Field required"
+    assert tool_replies(model)[0] == "Invalid arguments: Give exactly one of 'table' or 'source'"
 
 
 def test_changes_are_checked_as_a_formula_over_two_queries() -> None:

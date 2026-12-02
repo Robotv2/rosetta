@@ -113,9 +113,11 @@ def _report_errors(function: Callable[..., str]) -> Callable[..., str]:
 def explain_validation_error(error: Exception) -> str:
     if not isinstance(error, ValidationError):
         return f"Invalid arguments: {error}"
-    problems = [
-        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()
-    ]
+    problems = []
+    for item in error.errors():
+        location = ".".join(str(part) for part in item["loc"])
+        message = item["msg"].removeprefix("Value error, ")
+        problems.append(f"{location}: {message}" if location else message)
     return "Invalid arguments: " + "; ".join(problems)
 
 

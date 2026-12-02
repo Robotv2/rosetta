@@ -301,3 +301,49 @@ def test_the_old_formula_operations_point_to_an_expression() -> None:
 def test_a_formula_must_be_arithmetic() -> None:
     with pytest.raises(ValidationError, match=r"only \+ - \* /"):
         Formula(expression="latest ** 2")
+
+
+REPEAT_SOURCE = {
+    "table": "revenue",
+    "group_by": ["region"],
+    "aggregations": [
+        {"column": "revenue", "function": "sum", "alias": "total"},
+        {"column": "revenue", "function": "count", "alias": "orders"},
+    ],
+}
+
+
+def test_a_query_over_a_source_is_checked_against_the_source_columns(
+    spec_payload: dict[str, Any],
+) -> None:
+    spec_payload["metrics"].append(
+        {
+            "name": "busy_regions_revenue",
+            "query": {
+                "source": REPEAT_SOURCE,
+                "filters": [{"column": "orders", "op": "ge", "value": 2}],
+                "aggregations": [{"column": "total", "function": "sum"}],
+            },
+        }
+    )
+
+    spec = TransformationSpec.model_validate(spec_payload)
+
+    assert spec.metrics[-1].is_scalar
+
+
+def test_a_query_over_a_source_cannot_read_input_columns(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"].append(
+        {
+            "name": "wrong",
+            "query": {
+                "source": REPEAT_SOURCE,
+                "aggregations": [{"column": "month", "function": "max"}],
+            },
+        }
+    )
+
+    with pytest.raises(
+        ValidationError, match=r"Unknown column\(s\) \['month'\] in the source result"
+    ):
+        TransformationSpec.model_validate(spec_payload)
