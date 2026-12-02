@@ -59,20 +59,21 @@ def _sum_of_revenue(name: str, selector: str) -> Metric:
 
 
 @pytest.mark.parametrize(
-    ("op", "expected"),
+    ("expression", "expected"),
     [
-        ("pct_change", (98_250 - 135_500) / 135_500),
-        ("difference", -37_250),
-        ("ratio", 98_250 / 135_500),
+        ("(latest - previous) / previous", (98_250 - 135_500) / 135_500),
+        ("latest - previous", -37_250),
+        ("latest / previous", 98_250 / 135_500),
+        ("1 - previous / latest", 1 - 135_500 / 98_250),
     ],
 )
 def test_formula_compares_latest_and_previous_periods(
-    revenue_tables: Any, op: str, expected: float
+    revenue_tables: Any, expression: str, expected: float
 ) -> None:
     metrics = [
         Metric(
             name="change",
-            formula=Formula.model_validate({"op": op, "value": "latest", "base": "previous"}),
+            formula=Formula(expression=expression),
         ),
         _sum_of_revenue("latest", "@latest"),
         _sum_of_revenue("previous", "@previous"),
@@ -98,7 +99,7 @@ def test_division_by_zero_gives_nan(revenue_tables: Any) -> None:
     metrics = [
         _sum_of_revenue("latest", "@latest"),
         zero,
-        Metric(name="change", formula=Formula(op="pct_change", value="latest", base="zero")),
+        Metric(name="change", formula=Formula(expression="(latest - zero) / zero")),
     ]
 
     assert math.isnan(scalar(evaluate_metrics(metrics, revenue_tables)["change"]))
@@ -115,7 +116,7 @@ def test_formula_on_a_date_is_reported(revenue_tables: Any) -> None:
                 },
             }
         ),
-        Metric(name="change", formula=Formula(op="difference", value="last", base="last")),
+        Metric(name="change", formula=Formula(expression="last - last")),
     ]
 
     with pytest.raises(QueryError, match=r"Metric 'change': 'last' is not a number"):

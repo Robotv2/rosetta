@@ -4,12 +4,22 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from rosetta.examples import Example
+from rosetta.expressions import rename
 from rosetta.figures import FORMATS, Locale
 from rosetta.formatting import ValueFormat
 from rosetta.numbers import allowed_values, extract_numbers, is_small_count, supported
 from rosetta.output import Block, ChartBlock, ImageBlock, TableBlock, TextBlock, ValueBlock
 from rosetta.search import Found
-from rosetta.spec import ChartSlot, ImageSlot, Metric, Slot, StaticSlot, TableSlot, ValueSlot
+from rosetta.spec import (
+    ChartSlot,
+    Formula,
+    ImageSlot,
+    Metric,
+    Slot,
+    StaticSlot,
+    TableSlot,
+    ValueSlot,
+)
 
 STATIC_MAX_CHARS = 60
 FIGURE_MAX_WORDS = 2
@@ -168,12 +178,7 @@ class _Builder:
                 self.metrics.append(operand)
             else:
                 names[operand.name] = same.name
-        formula = main.formula.model_copy(
-            update={
-                "value": names.get(main.formula.value, main.formula.value),
-                "base": names.get(main.formula.base, main.formula.base),
-            }
-        )
+        formula = Formula(expression=rename(main.formula.expression, names))
         return main.model_copy(update={"formula": formula})
 
     def image(self, block: ImageBlock) -> Slot | None:

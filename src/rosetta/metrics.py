@@ -1,10 +1,10 @@
-import math
 from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
 
 from rosetta.catalog import TableCatalog
+from rosetta.expressions import ExpressionError, evaluate
 from rosetta.query import QueryError, run_query
 from rosetta.spec import Formula, Metric, ordered_metrics
 
@@ -31,15 +31,11 @@ def scalar(frame: pd.DataFrame) -> Any:
 
 
 def _apply(formula: Formula, results: dict[str, pd.DataFrame]) -> float:
-    value = _number(results[formula.value], formula.value)
-    base = _number(results[formula.base], formula.base)
-    if formula.op == "difference":
-        return value - base
-    if base == 0:
-        return math.nan
-    if formula.op == "ratio":
-        return value / base
-    return (value - base) / base
+    values = {name: _number(results[name], name) for name in formula.names}
+    try:
+        return evaluate(formula.expression, values)
+    except ExpressionError as error:
+        raise QueryError(str(error)) from error
 
 
 def _number(frame: pd.DataFrame, name: str) -> float:

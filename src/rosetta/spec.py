@@ -6,6 +6,7 @@ import pandas as pd
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from rosetta.expressions import names_in
 from rosetta.formatting import ValueFormat
 from rosetta.profiling import LogicalType
 from rosetta.query import QueryError, TableQuery, validate_query
@@ -55,10 +56,35 @@ class ImageInput(_InputContractBase):
 InputContract = Annotated[TableInput | DocumentInput | ImageInput, Field(discriminator="kind")]
 
 
+_OLD_FORMULAS = {
+    "pct_change": "({value} - {base}) / {base}",
+    "difference": "{value} - {base}",
+    "ratio": "{value} / {base}",
+}
+
+
 class Formula(_StrictModel):
-    op: Literal["pct_change", "difference", "ratio"]
-    value: Identifier = Field(description="Name of a scalar metric.")
-    base: Identifier = Field(description="Name of the scalar metric compared against.")
+    expression: str = Field(
+        description="Arithmetic over other single-value metrics, e.g. '(revenue - cost) / revenue'."
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_operations(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "op" in data:
+            template = _OLD_FORMULAS.get(str(data["op"]), "{value} ? {base}")
+            hint = template.format(value=data.get("value", "value"), base=data.get("base", "base"))
+            raise ValueError(f"formulas are now written as expressions: use expression: '{hint}'")
+        return data
+
+    @model_validator(mode="after")
+    def _check_expression(self) -> Self:
+        names_in(self.expression)
+        return self
+
+    @property
+    def names(self) -> list[str]:
+        return names_in(self.expression)
 
 
 class Metric(_StrictModel):
@@ -105,7 +131,7 @@ def ordered_metrics(metrics: list[Metric]) -> list[Metric]:
             raise ValueError(f"Metrics form a cycle: {cycle}")
         visiting.append(metric.name)
         if metric.formula is not None:
-            for name in (metric.formula.value, metric.formula.base):
+            for name in metric.formula.names:
                 if name in by_name:
                     visit(by_name[name])
         visiting.pop()
@@ -219,7 +245,7 @@ class TransformationSpec(_StrictModel):
         metrics = {metric.name: metric for metric in self.metrics}
         for metric in self.metrics:
             if metric.formula is not None:
-                for operand in (metric.formula.value, metric.formula.base):
+                for operand in metric.formula.names:
                     if operand not in metrics:
                         problems.append(f"Metric '{metric.name}' uses unknown metric '{operand}'")
                     elif not metrics[operand].is_scalar:

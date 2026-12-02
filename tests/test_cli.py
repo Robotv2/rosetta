@@ -182,7 +182,7 @@ def test_check_formats_values_in_the_output_language(
             "name": "change",
             "description": "vs previous month",
             "format": "percent_signed",
-            "formula": {"op": "pct_change", "value": "latest", "base": "previous"},
+            "formula": {"expression": "(latest - previous) / previous"},
         }
     )
     spec = tmp_path / "spec.yaml"

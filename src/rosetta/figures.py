@@ -40,6 +40,13 @@ ColumnFormats = tuple[frozenset[ValueFormat | None], ...]
 _SPACES = re.compile(r"[\s" + chr(0xA0) + chr(0x202F) + "]+")
 
 
+_OPERATIONS = {
+    "pct_change": "({value} - {base}) / {base}",
+    "difference": "{value} - {base}",
+    "ratio": "{value} / {base}",
+}
+
+
 class InlineFormula(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,7 +78,12 @@ class Candidate(BaseModel):
         return [
             Metric(name=value, query=self.formula.value),
             Metric(name=base, query=self.formula.base),
-            Metric(name=name, formula=Formula(op=self.formula.op, value=value, base=base)),
+            Metric(
+                name=name,
+                formula=Formula(
+                    expression=_OPERATIONS[self.formula.op].format(value=value, base=base)
+                ),
+            ),
         ]
 
     def compute(self, tables: TableCatalog) -> pd.DataFrame:

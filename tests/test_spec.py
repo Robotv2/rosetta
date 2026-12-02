@@ -152,7 +152,7 @@ def test_formula_metrics_reference_scalar_metrics(spec_payload: dict[str, Any]) 
         _latest_revenue("revenue_previous", "@previous"),
         {
             "name": "revenue_change",
-            "formula": {"op": "pct_change", "value": "revenue_latest", "base": "revenue_previous"},
+            "formula": {"expression": "(revenue_latest - revenue_previous) / revenue_previous"},
         },
     ]
 
@@ -169,25 +169,21 @@ def test_formula_metrics_reference_scalar_metrics(spec_payload: dict[str, Any]) 
             {
                 "name": "both",
                 "query": {"table": "revenue"},
-                "formula": {"op": "ratio", "value": "a", "base": "b"},
+                "formula": {"expression": "a / b"},
             },
             "needs exactly one of 'query' or 'formula'",
         ),
         (
             {
                 "name": "change",
-                "formula": {"op": "ratio", "value": "latest_month", "base": "margin"},
+                "formula": {"expression": "latest_month / margin"},
             },
             "Metric 'change' uses unknown metric 'margin'",
         ),
         (
             {
                 "name": "change",
-                "formula": {
-                    "op": "difference",
-                    "value": "revenue_by_region",
-                    "base": "latest_month",
-                },
+                "formula": {"expression": "revenue_by_region - latest_month"},
             },
             "Metric 'change' uses 'revenue_by_region', which is not a single value",
         ),
@@ -204,8 +200,8 @@ def test_invalid_metric_sources(
 
 def test_formula_cycles_are_rejected(spec_payload: dict[str, Any]) -> None:
     spec_payload["metrics"] += [
-        {"name": "a", "formula": {"op": "ratio", "value": "b", "base": "latest_month"}},
-        {"name": "b", "formula": {"op": "ratio", "value": "a", "base": "latest_month"}},
+        {"name": "a", "formula": {"expression": "b / latest_month"}},
+        {"name": "b", "formula": {"expression": "a / latest_month"}},
     ]
 
     with pytest.raises(ValidationError, match="Metrics form a cycle: a -> b -> a"):
@@ -214,8 +210,8 @@ def test_formula_cycles_are_rejected(spec_payload: dict[str, Any]) -> None:
 
 def test_formulas_are_ordered_after_their_operands() -> None:
     metrics = [
-        Metric(name="change", formula=Formula(op="difference", value="ratio_x", base="x")),
-        Metric(name="ratio_x", formula=Formula(op="ratio", value="x", base="y")),
+        Metric(name="change", formula=Formula(expression="ratio_x - x")),
+        Metric(name="ratio_x", formula=Formula(expression="x / y")),
         Metric.model_validate(_latest_revenue("x", "@latest")),
         Metric.model_validate(_latest_revenue("y", "@previous")),
     ]
@@ -293,3 +289,15 @@ def test_targets_are_unique_within_a_page(spec_payload: dict[str, Any]) -> None:
 
     with pytest.raises(ValidationError, match="Duplicate target 'shape:KPI'"):
         TransformationSpec.model_validate(spec_payload)
+
+
+def test_the_old_formula_operations_point_to_an_expression() -> None:
+    with pytest.raises(
+        ValidationError, match=r"use expression: '\(latest - previous\) / previous'"
+    ):
+        Formula.model_validate({"op": "pct_change", "value": "latest", "base": "previous"})
+
+
+def test_a_formula_must_be_arithmetic() -> None:
+    with pytest.raises(ValidationError, match=r"only \+ - \* /"):
+        Formula(expression="latest ** 2")
