@@ -93,7 +93,9 @@ def test_every_block_gets_the_slot_that_reproduces_it() -> None:
     assert visual == ImageSlot(id="visual", kind="image", input="chart")
 
     metrics = {metric.name: metric for metric in layout.metrics}
-    assert list(metrics) == ["kpi", "change_value", "change_base", "change", "regions", "trend"]
+    assert list(metrics) == ["kpi", "change_base", "change", "regions", "trend"]
+    formula = metrics["change"].formula
+    assert formula is not None and (formula.value, formula.base) == ("kpi", "change_base")
     assert metrics["kpi"].format == "compact_currency"
     assert metrics["change"].format == "percent_signed"
     assert metrics["regions"].formats == {"revenue": "compact_currency"}

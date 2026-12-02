@@ -150,11 +150,31 @@ class _Builder:
         if not main.is_scalar:
             self.notes.append(f"'{block.slot}' shows one value but its figure is a table")
             return None
-        self.metrics += [*metrics[:-1], main.model_copy(update={"format": formats[0]})]
+        self.metrics.append(self.reuse(metrics).model_copy(update={"format": formats[0]}))
         label = block.label if isinstance(block, ValueBlock) else ""
         return ValueSlot(
             id=block.slot, kind="value", metric=main.name, label=label, target=block.target
         )
+
+    def reuse(self, metrics: list[Metric]) -> Metric:
+        """Point a formula at figures already defined with the same query, add the others."""
+        *operands, main = metrics
+        if main.formula is None:
+            return main
+        names: dict[str, str] = {}
+        for operand in operands:
+            same = next((known for known in self.metrics if known.query == operand.query), None)
+            if same is None:
+                self.metrics.append(operand)
+            else:
+                names[operand.name] = same.name
+        formula = main.formula.model_copy(
+            update={
+                "value": names.get(main.formula.value, main.formula.value),
+                "base": names.get(main.formula.base, main.formula.base),
+            }
+        )
+        return main.model_copy(update={"formula": formula})
 
     def image(self, block: ImageBlock) -> Slot | None:
         roles = list(self.examples[0].bound.images)
