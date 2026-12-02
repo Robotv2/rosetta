@@ -38,6 +38,7 @@ FORMATS: tuple[ValueFormat | None, ...] = (
 Locale = tuple[str, str]
 ColumnFormats = tuple[frozenset[ValueFormat | None], ...]
 
+_DATE = re.compile(r"^\d{4}-\d{2}(-\d{2})?")
 _SPACES = re.compile(r"[\s" + chr(0xA0) + chr(0x202F) + "]+")
 
 
@@ -153,7 +154,29 @@ def check_figure(
             f"{verdict}"
         )
         fits = found if fits is None else intersect_fits(fits, found)
+    fixed = [] if fits else fixed_dates(candidate)
+    if fixed:
+        hint = (
+            f"Fixed dates ({', '.join(fixed)}) only fit one example: use '@latest', '@previous' "
+            "or '@latest-N', also inside an 'in' list."
+        )
+        advice = f"{advice} {hint}".strip()
     return FigureCheck(slot, fits or {}, lines, advice)
+
+
+def fixed_dates(candidate: Candidate) -> list[str]:
+    """Dates written as such in the filters of a candidate, which no later file will share."""
+    queries = [candidate.query] if candidate.query is not None else []
+    if candidate.formula is not None:
+        queries += list(candidate.formula.figures.values())
+    queries += [query.source for query in queries if query.source is not None]
+    values = [
+        value
+        for query in queries
+        for condition in query.filters
+        for value in (condition.value if isinstance(condition.value, list) else [condition.value])
+    ]
+    return list(dict.fromkeys(str(v) for v in values if isinstance(v, str) and _DATE.match(v)))
 
 
 def advise(

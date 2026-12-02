@@ -325,3 +325,29 @@ def test_expression_names_must_match_their_queries(
     query = TableQuery(table="sales", aggregations=[REVENUE])
     with pytest.raises(ValueError, match=message):
         InlineExpression(expression=expression, figures=dict.fromkeys(figures, query))
+
+
+def test_fixed_dates_are_pointed_to_relative_selectors() -> None:
+    examples = [
+        example("november", [9000, 8100, 4800, 3600.5], [TextBlock(slot="kpi", text="€8.4K")]),
+        example(
+            "december",
+            [4800, 3600.5, 8600, 4600],
+            [TextBlock(slot="kpi", text="€13.2K")],
+            ("2026-11-01", "2026-12-01"),
+        ),
+    ]
+    fixed = Candidate(
+        query=TableQuery(
+            table="sales",
+            filters=[Filter(column="month", op="in", value=["2026-11-01", "@previous"])],
+            aggregations=[REVENUE],
+        )
+    )
+
+    check = check_figure(fixed, examples, "kpi", [("en", "EUR")])
+
+    assert check.advice == (
+        "Fixed dates (2026-11-01) only fit one example: use '@latest', '@previous' or "
+        "'@latest-N', also inside an 'in' list."
+    )
