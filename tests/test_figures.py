@@ -175,3 +175,111 @@ def test_locales_follow_the_currency_symbols_of_the_references() -> None:
 
     assert ("en", "USD") in locales and ("fr", "GBP") in locales
     assert all(currency != "EUR" for _, currency in locales)
+
+
+BY_MONTH = TableQuery(
+    table="sales",
+    filters=[Filter(column="region", op="eq", value="North")],
+    group_by=["month"],
+    aggregations=[REVENUE],
+)
+
+
+def test_a_grouped_figure_for_one_value_is_told_to_add_up_its_rows() -> None:
+    november = example(
+        "november", [9000, 8100, 4800, 3600.5], [TextBlock(slot="kpi", text="€13.8K")]
+    )
+
+    check = check_figure(Candidate(query=BY_MONTH), [november], "kpi", [("en", "EUR")])
+
+    assert check.report() == (
+        "november: computed 2x2: 2026-10-01, 9000.0 | 2026-11-01, 4800.0; reference '€13.8K'; "
+        "no match, a single value is needed, got 2x2\n"
+        "This block shows one value: remove group_by (month) to add up these rows, "
+        "or filter month down to one row.\n"
+        "NO MATCH."
+    )
+
+
+def test_raw_rows_for_one_value_are_told_to_aggregate() -> None:
+    november = example(
+        "november", [9000, 8100, 4800, 3600.5], [TextBlock(slot="kpi", text="€8.4K")]
+    )
+    rows = Candidate(query=TableQuery(table="sales", columns=["revenue"]))
+
+    check = check_figure(rows, [november], "kpi", [("en", "EUR")])
+
+    assert (
+        check.advice == "This block shows one value: add an aggregation such as sum, mean or count."
+    )
+
+
+def test_a_single_value_for_a_table_is_told_which_column_to_group_by() -> None:
+    table = TableBlock(
+        slot="regions", columns=["Region", "Revenue"], rows=[["North", "€4.8K"], ["South", "€3.6K"]]
+    )
+    total = Candidate(query=TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]))
+
+    check = check_figure(
+        total,
+        [example("november", [9000, 8100, 4800, 3600.5], [table])],
+        "regions",
+        [("en", "EUR")],
+    )
+
+    assert (
+        check.advice
+        == "This block has one row per value of 'region' (North, South): add group_by: [region]."
+    )
+
+
+def test_chart_categories_are_matched_to_a_date_column_as_displayed() -> None:
+    chart = ChartBlock(
+        slot="trend",
+        categories=["October 2026", "November 2026"],
+        series={"revenue": [17100.0, 8400.5]},
+    )
+    total = Candidate(query=TableQuery(table="sales", aggregations=[REVENUE]))
+
+    check = check_figure(
+        total, [example("november", [9000, 8100, 4800, 3600.5], [chart])], "trend", [("en", "EUR")]
+    )
+
+    assert check.advice == (
+        "This block has one row per value of 'month' (October 2026, November 2026): "
+        "add group_by: [month]."
+    )
+
+
+def test_rows_missing_from_or_extra_to_the_block_are_named() -> None:
+    by_region = Candidate(
+        query=TableQuery(
+            table="sales", filters=[LATEST], group_by=["region"], aggregations=[REVENUE]
+        )
+    )
+    north_only = TableBlock(slot="t", columns=["Region", "Revenue"], rows=[["North", "€4.8K"]])
+    three = TableBlock(
+        slot="t",
+        columns=["Region", "Revenue"],
+        rows=[["North", "€4.8K"], ["South", "€3.6K"], ["East", "€1K"]],
+    )
+
+    extra = check_figure(
+        by_region, [example("n", [9000, 8100, 4800, 3600.5], [north_only])], "t", [("en", "EUR")]
+    )
+    missing = check_figure(
+        by_region, [example("n", [9000, 8100, 4800, 3600.5], [three])], "t", [("en", "EUR")]
+    )
+
+    assert (
+        extra.advice
+        == "Your result has 2 rows, the block 1: South not in the block, filter them out."
+    )
+    assert missing.advice == "Your result has 2 rows, the block 3: the block also shows East."
+
+
+def test_a_right_shape_gets_no_advice() -> None:
+    november = example("november", [9000, 8100, 4800, 3600.5], [TextBlock(slot="kpi", text="€99K")])
+    total = Candidate(query=TableQuery(table="sales", filters=[LATEST], aggregations=[REVENUE]))
+
+    assert check_figure(total, [november], "kpi", [("en", "EUR")]).advice == ""

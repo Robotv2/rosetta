@@ -85,6 +85,7 @@ class FigureCheck:
     slot: str
     fits: dict[Locale, ColumnFormats]
     lines: list[str] = field(default_factory=list)
+    advice: str = ""
 
     @property
     def ok(self) -> bool:
@@ -92,7 +93,7 @@ class FigureCheck:
 
     def report(self) -> str:
         verdict = "MATCH on every example." if self.ok else "NO MATCH."
-        return "\n".join([*self.lines, verdict])
+        return "\n".join([*self.lines, *([self.advice] if self.advice else []), verdict])
 
 
 def locales_for(references: Iterable[OutputDocument]) -> list[Locale]:
@@ -107,6 +108,8 @@ def check_figure(
     """Compute the candidate on every example and compare it with the reference block."""
     fits: dict[Locale, ColumnFormats] | None = None
     lines = []
+    advice = ""
+    language = locales[0][0] if locales else "en"
     for example in examples:
         try:
             block = example.reference.block(slot)
@@ -121,13 +124,97 @@ def check_figure(
             fits = {}
             continue
         found, problem = fit(result, block, locales)
+        if not found and not advice:
+            advice = advise(candidate, result, block, example.bound.tables, language)
         verdict = "match" if found else f"no match, {problem}"
         lines.append(
             f"{example.name}: computed {_show_frame(result)}; reference {describe_block(block)}; "
             f"{verdict}"
         )
         fits = found if fits is None else intersect_fits(fits, found)
-    return FigureCheck(slot, fits or {}, lines)
+    return FigureCheck(slot, fits or {}, lines, advice)
+
+
+def advise(
+    candidate: Candidate,
+    result: pd.DataFrame,
+    block: Block,
+    tables: TableCatalog,
+    language: str,
+) -> str:
+    """What to change when the result does not have the shape of the block."""
+    query = candidate.query
+    rows, columns = result.shape
+    if query is None:
+        return ""
+    if isinstance(block, TextBlock | ValueBlock):
+        if rows == 0:
+            return "Your filters leave no row."
+        if rows > 1 and query.group_by:
+            return (
+                f"This block shows one value: remove group_by ({', '.join(query.group_by)}) "
+                f"to add up these rows, or filter {query.group_by[0]} down to one row."
+            )
+        if rows > 1 and not query.aggregations:
+            return "This block shows one value: add an aggregation such as sum, mean or count."
+        if columns > 1:
+            return "This block shows one value: keep a single aggregation."
+        return ""
+    if not isinstance(block, TableBlock | ChartBlock):
+        return ""
+    labels = [row[0] for row in block.rows] if isinstance(block, TableBlock) else block.categories
+    if rows == len(labels):
+        if isinstance(block, TableBlock) and columns != len(block.columns):
+            return f"This block has {len(block.columns)} columns, your result has {columns}."
+        return ""
+    if not query.group_by:
+        column = _label_column(labels, tables.get(query.table).frame, language)
+        if column is None:
+            return f"This block has {len(labels)} rows: group the rows with group_by."
+        return (
+            f"This block has one row per value of '{column}' ({_listed(labels)}): "
+            f"add group_by: [{column}]."
+        )
+    shown = [_readings(value, language) for value in result.iloc[:, 0]]
+    head = f"Your result has {rows} rows, the block {len(labels)}"
+    extra = [
+        format_raw(value)
+        for value, readings in zip(result.iloc[:, 0], shown, strict=True)
+        if not readings & set(labels)
+    ]
+    if rows > len(labels) and extra:
+        return f"{head}: {_listed(extra)} not in the block, filter them out."
+    missing = [label for label in labels if not any(label in readings for readings in shown)]
+    if rows < len(labels) and missing:
+        return f"{head}: the block also shows {_listed(missing)}."
+    return f"{head}."
+
+
+def _label_column(labels: list[str], frame: pd.DataFrame, language: str) -> str | None:
+    """The column whose values, as displayed, include every label of the block."""
+    wanted = set(labels)
+    for column in frame.columns:
+        values = frame[column].dropna().unique()[:1000]
+        displayed = set().union(*(_readings(value, language) for value in values))
+        if wanted <= displayed:
+            return str(column)
+    return None
+
+
+def _readings(value: Any, language: str) -> set[str]:
+    """How a row label may appear in a document: as stored, or as a month or a date."""
+    readings = {format_raw(value)}
+    for style in ("month", "date"):
+        try:
+            readings.add(format_value(value, style, language))
+        except (ValueError, TypeError):
+            break
+    return readings
+
+
+def _listed(names: list[str]) -> str:
+    shown = ", ".join(names[:5])
+    return shown + (", ..." if len(names) > 5 else "")
 
 
 def fit(
