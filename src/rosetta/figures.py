@@ -123,7 +123,7 @@ def check_figure(
         found, problem = fit(result, block, locales)
         verdict = "match" if found else f"no match, {problem}"
         lines.append(
-            f"{example.name}: computed {_show_frame(result)}; reference {_show_block(block)}; "
+            f"{example.name}: computed {_show_frame(result)}; reference {describe_block(block)}; "
             f"{verdict}"
         )
         fits = found if fits is None else intersect_fits(fits, found)
@@ -228,7 +228,7 @@ def _show_frame(frame: pd.DataFrame) -> str:
     return f"{frame.shape[0]}x{frame.shape[1]}: {rows}{more}"
 
 
-def _show_block(block: Block) -> str:
+def describe_block(block: Block) -> str:
     match block:
         case TextBlock() | ValueBlock():
             return repr(block.text)

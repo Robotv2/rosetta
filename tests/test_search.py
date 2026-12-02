@@ -11,15 +11,15 @@ NOVEMBER = [9000, 8100, 4800, 3600.5]
 DECEMBER = [4800, 3600.5, 8600, 4600]
 
 
-def reference(revenue: str, change: str, regions: list[list[str]], trend: list[float]) -> list:
+def reference(
+    revenue: str, change: str, regions: list[list[str]], trend: list[float], months: list[str]
+) -> list:
     return [
         TextBlock(slot="title", text="Sales review"),
         TextBlock(slot="kpi", text=revenue),
         ValueBlock(slot="change", text=change, label="vs previous month"),
         TableBlock(slot="regions", columns=["Region", "Revenue"], rows=regions),
-        ChartBlock(
-            slot="trend", categories=["October 2026", "November 2026"], series={"revenue": trend}
-        ),
+        ChartBlock(slot="trend", categories=months, series={"revenue": trend}),
     ]
 
 
@@ -29,15 +29,24 @@ def test_obvious_figures_are_found_on_every_example() -> None:
             "november",
             NOVEMBER,
             reference(
-                "€8.4K", "-50.9%", [["North", "€4.8K"], ["South", "€3.6K"]], [17100.0, 8400.5]
+                "€8.4K",
+                "-50.9%",
+                [["North", "€4.8K"], ["South", "€3.6K"]],
+                [17100.0, 8400.5],
+                ["October 2026", "November 2026"],
             ),
         ),
         example(
             "december",
             DECEMBER,
             reference(
-                "€13.2K", "+57.1%", [["North", "€8.6K"], ["South", "€4.6K"]], [8400.5, 13200.0]
+                "€13.2K",
+                "+57.1%",
+                [["North", "€8.6K"], ["South", "€4.6K"]],
+                [8400.5, 13200.0],
+                ["November 2026", "December 2026"],
             ),
+            ("2026-11-01", "2026-12-01"),
         ),
     ]
     slots = ["title", "kpi", "change", "regions", "trend"]

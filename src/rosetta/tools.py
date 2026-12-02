@@ -87,7 +87,7 @@ def build_table_tools(catalog: TableCatalog) -> list[BaseTool]:
     ]
     for table_tool in tools:
         table_tool.handle_tool_error = True
-        table_tool.handle_validation_error = _explain_validation_error
+        table_tool.handle_validation_error = explain_validation_error
     return tools
 
 
@@ -103,7 +103,7 @@ def _report_errors(function: Callable[..., str]) -> Callable[..., str]:
     return wrapper
 
 
-def _explain_validation_error(error: Exception) -> str:
+def explain_validation_error(error: Exception) -> str:
     if not isinstance(error, ValidationError):
         return f"Invalid arguments: {error}"
     problems = [

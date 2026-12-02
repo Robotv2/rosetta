@@ -9,10 +9,15 @@ from rosetta.output import Block, OutputDocument, Page
 from rosetta.readers import Table
 
 
-def example(name: str, revenue: list[float], blocks: list[Block]) -> Example:
+def example(
+    name: str,
+    revenue: list[float],
+    blocks: list[Block],
+    months: tuple[str, str] = ("2026-10-01", "2026-11-01"),
+) -> Example:
     frame = pd.DataFrame(
         {
-            "month": pd.to_datetime(["2026-10-01", "2026-10-01", "2026-11-01", "2026-11-01"]),
+            "month": pd.to_datetime([months[0], months[0], months[1], months[1]]),
             "region": ["North", "South", "North", "South"],
             "revenue": revenue,
         }
