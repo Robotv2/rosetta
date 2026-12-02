@@ -13,11 +13,12 @@ from pydantic import ValidationError
 from rosetta.classify import Layout, TextDraft, classify, looks_like_figure
 from rosetta.contracts import bind_inputs
 from rosetta.describe import describe_text
-from rosetta.examples import Example, LearnError, draft_contracts
+from rosetta.examples import Example, LearnError, draft_contracts, role_name
 from rosetta.figures import Locale, locales_for
 from rosetta.graphs.figure_search import search_figure
+from rosetta.numbers import extract_numbers
 from rosetta.outlines import read_outline
-from rosetta.output import OutputDocument
+from rosetta.output import OutputDocument, TextBlock
 from rosetta.score import Score, score_spec
 from rosetta.search import Found, find_obvious
 from rosetta.sources import load_inputs
@@ -32,6 +33,7 @@ from rosetta.spec import (
 )
 
 FORMATS_BY_SUFFIX: dict[str, OutputFormat] = {".md": "markdown", ".pptx": "pptx"}
+TITLE_MAX_CHARS = 60
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class LearnState(TypedDict, total=False):
     pairs: list[Pair]
     template: str | None
     output_format: OutputFormat
+    name: str
     examples: list[Example]
     contracts: list[InputContract]
     locales: list[Locale]
@@ -105,6 +108,7 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
             "contracts": contracts,
             "locales": locales,
             "output_format": FORMATS_BY_SUFFIX[suffix],
+            "name": spec_name([example.reference for example in examples], pairs[0].reference),
         }
 
     def obvious(state: LearnState) -> dict[str, Any]:
@@ -155,6 +159,7 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
             state["layout"],
             state.get("texts", {}),
             state["output_format"],
+            state["name"],
             state.get("template"),
         )
         return {"spec": spec}
@@ -211,9 +216,9 @@ def assemble_spec(
     layout: Layout,
     texts: dict[str, TextSlot],
     output_format: OutputFormat,
+    name: str,
     template: str | None,
 ) -> TransformationSpec:
-    reference = examples[0].reference
     pages = []
     for page in layout.pages:
         slots: list[Slot] = [
@@ -225,7 +230,7 @@ def assemble_spec(
         raise LearnError("Nothing in the references could be learned")
     try:
         return TransformationSpec(
-            name=reference.title,
+            name=name,
             inputs=contracts,
             metrics=layout.metrics,
             output=OutputSpec(
@@ -238,6 +243,30 @@ def assemble_spec(
         )
     except ValidationError as error:
         raise LearnError(f"The learned spec is not valid:\n{error}") from error
+
+
+def spec_name(references: Sequence[OutputDocument], file: Path) -> str:
+    """The document title, else its first short fixed line, else the stable words of its file."""
+    first = references[0]
+    if first.title and first.title != file.stem:
+        return first.title
+    for block in first.pages[0].blocks if first.pages else []:
+        if not isinstance(block, TextBlock):
+            continue
+        line = block.text
+        fixed = {_text(reference, block.slot) for reference in references} == {line}
+        short = "\n" not in line and len(line) <= TITLE_MAX_CHARS
+        if fixed and short and not extract_numbers(line, "en"):
+            return line
+    return role_name(file).replace("_", " ")
+
+
+def _text(reference: OutputDocument, slot: str) -> str | None:
+    try:
+        block = reference.block(slot)
+    except KeyError:
+        return None
+    return block.text if isinstance(block, TextBlock) else None
 
 
 def _name(pair: Pair) -> str:

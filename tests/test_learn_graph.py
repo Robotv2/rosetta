@@ -5,7 +5,8 @@ from fakes import ToolCallingChatModel
 from markdown_examples import DESCRIPTION, make_pair, respond
 
 from rosetta.examples import LearnError
-from rosetta.graphs.learn import Pair, learn_spec
+from rosetta.graphs.learn import Pair, learn_spec, spec_name
+from rosetta.output import OutputDocument, Page, TextBlock
 from rosetta.spec import StaticSlot, TableSlot, TextSlot, ValueSlot
 
 
@@ -58,3 +59,27 @@ def test_static_slots_need_no_model(tmp_path: Path) -> None:
     assert result.spec.output.pages[0].slots == [
         StaticSlot(id="text", kind="static", text="Prepared by finance")
     ]
+
+
+def page(*blocks: TextBlock, file_stem: str = "november_5") -> OutputDocument:
+    """A document read from a file without a title: the reader names it after the file."""
+    return OutputDocument(file_stem, "", [Page("", list(blocks))])
+
+
+def test_the_spec_is_named_after_the_first_fixed_line_without_a_title() -> None:
+    november = page(TextBlock(slot="kpi", text="€8.4K"), TextBlock(slot="t", text="Sales review"))
+    december = page(TextBlock(slot="kpi", text="€13.2K"), TextBlock(slot="t", text="Sales review"))
+
+    assert spec_name([november, december], Path("november_5.pptx")) == "Sales review"
+
+
+def test_a_real_title_wins_and_the_file_name_comes_last() -> None:
+    titled = OutputDocument("Board pack", "", [Page("", [TextBlock(slot="t", text="Draft")])])
+    stem = "sales_review_2026_11"
+    changing = [
+        page(TextBlock(slot="t", text="Draft 1"), file_stem=stem),
+        page(TextBlock(slot="t", text="Draft 2"), file_stem=stem),
+    ]
+
+    assert spec_name([titled], Path("pack_v3.pptx")) == "Board pack"
+    assert spec_name(changing, Path("sales_review_2026_11.pptx")) == "sales review"
