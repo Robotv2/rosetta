@@ -66,7 +66,7 @@ def test_differences_are_listed() -> None:
     score = score_spec(spec(), examples(december_kpi="€13.3K"))
 
     assert (score.reproduced, score.total) == (3, 4)
-    assert score.misses == ["december: 'kpi' reads '€13.2K' instead of '€13.3K'"]
+    assert score.misses == ["december: 'kpi' reads kpi: '€13.2K' instead of '€13.3K'"]
 
 
 def test_a_spec_that_cannot_run_counts_as_missed() -> None:

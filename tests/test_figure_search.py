@@ -3,7 +3,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from sales_examples import example
 
 from rosetta.graphs.figure_search import search_figure, task
-from rosetta.output import TextBlock
+from rosetta.output import TextBlock, ValueBlock
 
 NOVEMBER = [9000, 8100, 4800, 3600.5]
 DECEMBER = [4800, 3600.5, 8600, 4600]
@@ -152,3 +152,17 @@ def test_a_query_result_that_does_not_match_gets_no_note() -> None:
 
     assert search_figure(model, examples(), "kpi", [("en", "EUR")]) is None
     assert tool_replies(model)[0] == "revenue_sum\n8400.5"
+
+
+def test_the_task_shows_the_label_of_a_value() -> None:
+    items = examples()
+    for item, text in zip(items, ["€8.4K", "€13.2K"], strict=True):
+        item.reference.pages[0].blocks.append(
+            ValueBlock(slot="laptop", text=text, label="Laptop revenue, latest month")
+        )
+
+    assert task(items, "laptop").splitlines()[:3] == [
+        "Find the figure shown in block 'laptop'. It reads:",
+        "- november: Laptop revenue, latest month: '€8.4K'",
+        "- december: Laptop revenue, latest month: '€13.2K'",
+    ]

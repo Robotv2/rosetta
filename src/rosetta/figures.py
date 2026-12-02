@@ -318,6 +318,8 @@ def _show_frame(frame: pd.DataFrame) -> str:
 
 def describe_block(block: Block) -> str:
     match block:
+        case ValueBlock() if block.label:
+            return f"{block.label}: {block.text!r}"
         case TextBlock() | ValueBlock():
             return repr(block.text)
         case TableBlock():
