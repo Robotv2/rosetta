@@ -14,7 +14,11 @@ MAX_PREVIEW_ROWS = 50
 MAX_RESULT_ROWS = 100
 
 
-def build_table_tools(catalog: TableCatalog) -> list[BaseTool]:
+def build_table_tools(
+    catalog: TableCatalog, after_query: Callable[[TableQuery], str] | None = None
+) -> list[BaseTool]:
+    """Read-only tools over the catalog; after_query may add a note to every query result."""
+
     @tool(parse_docstring=True)
     @_report_errors
     def list_tables() -> str:
@@ -75,8 +79,11 @@ def build_table_tools(catalog: TableCatalog) -> list[BaseTool]:
     @_report_errors
     def query_table(**fields: Any) -> str:
         """Filter, group and aggregate a table. Prefer this over reading rows to compute figures."""
-        result = run_query(catalog, TableQuery.model_validate(fields))
-        return _to_csv(result.head(MAX_RESULT_ROWS), hidden=max(len(result) - MAX_RESULT_ROWS, 0))
+        query = TableQuery.model_validate(fields)
+        result = run_query(catalog, query)
+        text = _to_csv(result.head(MAX_RESULT_ROWS), hidden=max(len(result) - MAX_RESULT_ROWS, 0))
+        note = after_query(query) if after_query is not None else ""
+        return f"{text}\n{note}" if note else text
 
     tools: list[BaseTool] = [
         list_tables,

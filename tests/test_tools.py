@@ -6,6 +6,7 @@ import pytest
 from langchain_core.tools import BaseTool
 
 from rosetta.catalog import TableCatalog
+from rosetta.query import TableQuery
 from rosetta.readers import Table, read_tables
 from rosetta.tools import build_table_tools
 
@@ -108,3 +109,21 @@ def test_invalid_arguments_are_explained(tools: dict[str, BaseTool]) -> None:
     )
 
     assert output.startswith("Invalid arguments: filters.0.op:")
+
+
+def test_query_results_can_carry_a_note() -> None:
+    frame = pd.DataFrame({"revenue": [1.0, 2.0]})
+    catalog = TableCatalog([Table("sales", Path("sales.csv"), None, frame)])
+    seen = []
+
+    def note(query: TableQuery) -> str:
+        seen.append(query.table)
+        return "Accepted." if query.aggregations else ""
+
+    query_table = build_table_tools(catalog, note)[-1]
+
+    assert query_table.invoke(
+        {"table": "sales", "aggregations": [{"column": "revenue", "function": "sum"}]}
+    ) == ("revenue_sum\n3.0\nAccepted.")
+    assert query_table.invoke({"table": "sales"}) == "revenue\n1.0\n2.0"
+    assert seen == ["sales", "sales"]

@@ -35,8 +35,17 @@ def search_figure(
 ) -> Found | None:
     """Let the model search a figure for one block; only a candidate the code checked is kept."""
     accepted: list[Found] = []
+
+    # A model may compute the right figure with query_table and stop there: check it anyway.
+    def check_query_result(query: TableQuery) -> str:
+        result = check_figure(Candidate(query=query), examples, slot, locales)
+        if not result.ok:
+            return ""
+        accepted.append(Found(Candidate(query=query), result.fits))
+        return f"This result matches block '{slot}' on every example: it is accepted. Reply DONE."
+
     tools = [
-        *build_table_tools(examples[0].bound.tables),
+        *build_table_tools(examples[0].bound.tables, check_query_result),
         *_check_tools(examples, slot, locales, accepted),
     ]
     agent = create_agent(model, tools, system_prompt=SEARCH_PROMPT)

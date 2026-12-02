@@ -129,3 +129,26 @@ def test_the_task_shows_the_block_in_every_example_and_the_layout() -> None:
         "- label: 'Latest month revenue'\n"
         "- kpi: '€8.4K'"
     )
+
+
+def test_a_query_result_that_matches_is_accepted_without_a_check() -> None:
+    model = ToolCallingChatModel(respond=turns(call("query_table", 1, **LATEST_SUM), AIMessage("")))
+
+    found = search_figure(model, examples(), "kpi", [("en", "EUR")])
+
+    assert found is not None
+    assert found.candidate.query is not None
+    assert found.candidate.query.filters[0].value == "@latest"
+    assert tool_replies(model)[0] == (
+        "revenue_sum\n8400.5\n"
+        "This result matches block 'kpi' on every example: it is accepted. Reply DONE."
+    )
+
+
+def test_a_query_result_that_does_not_match_gets_no_note() -> None:
+    model = ToolCallingChatModel(
+        respond=turns(call("query_table", 1, **FIXED_DATE_SUM), AIMessage(""))
+    )
+
+    assert search_figure(model, examples(), "kpi", [("en", "EUR")]) is None
+    assert tool_replies(model)[0] == "revenue_sum\n8400.5"
