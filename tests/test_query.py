@@ -276,8 +276,8 @@ def test_unknown_columns_of_a_source_are_named(catalog: TableCatalog) -> None:
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({}, "exactly one of 'table' or 'source'"),
-        ({"table": "sales", "source": BY_REGION}, "exactly one of 'table' or 'source'"),
+        ({}, "Name the table to read in 'table'"),
+        ({"table": "sales", "source": BY_REGION}, "not both"),
         ({"source": {"source": BY_REGION}}, "nest one level only"),
     ],
 )

@@ -76,7 +76,10 @@ class TableQuery(BaseModel):
     @model_validator(mode="after")
     def _one_input(self) -> Self:
         if (self.table is None) == (self.source is None):
-            raise ValueError("Give exactly one of 'table' or 'source'")
+            raise ValueError(
+                "Name the table to read in 'table', or give a 'source' query to read its result "
+                "instead; not both"
+            )
         if self.source is not None and self.source.source is not None:
             raise ValueError("A source query reads a table; queries nest one level only")
         return self
