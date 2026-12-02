@@ -107,6 +107,30 @@ def spec_file(tmp_path: Path, spec_payload: dict[str, Any]) -> Path:
     return path
 
 
+def test_outline_lists_the_blocks_of_a_reference(review_template: Path) -> None:
+    result = runner.invoke(app, ["outline", str(review_template)])
+
+    assert result.exit_code == 0
+    lines = result.stdout.splitlines()
+    assert lines[:3] == ["review_template.pptx  (review_template)", "", "Page 1"]
+    assert lines[3].split() == ["kpi_1", "text", "shape:KPI", "1", "€12.0K"]
+    assert "comment  text   shape:Comment" in result.stdout
+    assert "Old comment, first line. / Old second line. / Old third l..." in result.stdout
+    assert "1 rows, columns Region, Revenue" in result.stdout
+    assert "bar, 2 categories, series revenue" in result.stdout
+    assert "visual   image  shape:Visual   image/png" in result.stdout
+
+
+def test_outline_reports_unsupported_files(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.write_text("hello", encoding="utf-8")
+
+    result = runner.invoke(app, ["outline", str(path)])
+
+    assert result.exit_code == 1
+    assert "Error: Cannot read the structure of notes.txt" in result.stderr
+
+
 def test_check_binds_inputs_and_prints_metrics(
     spec_file: Path, monthly_workbook: Path, memo_docx: Path, chart_png: Path
 ) -> None:

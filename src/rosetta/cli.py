@@ -13,6 +13,8 @@ from rosetta.formatting import format_value
 from rosetta.graphs.apply import apply_spec
 from rosetta.llm import chat_model
 from rosetta.metrics import evaluate_metrics, scalar
+from rosetta.outlines import read_outline
+from rosetta.output import Block, ChartBlock, ImageBlock, TableBlock, TextBlock, ValueBlock
 from rosetta.profiling import (
     ColumnProfile,
     DocumentProfile,
@@ -75,6 +77,30 @@ def inspect(
     blocks += [_render_document(profile) for profile in documents]
     blocks += [_render_image(profile) for profile in images]
     typer.echo("\n\n".join(blocks) if blocks else "No supported files found.")
+
+
+@app.command()
+def outline(
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="A finished document.")],
+) -> None:
+    """Show the blocks found in a reference document and where each one sits."""
+    try:
+        document = read_outline(path)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    lines = [f"{path.name}  ({document.title})"]
+    for number, page in enumerate(document.pages, start=1):
+        lines += ["", f"Page {number}" + (f": {page.title}" if page.title else "")]
+        rows = [_describe_block(block) for block in page.blocks]
+        widths = [max((len(row[index]) for row in rows), default=0) for index in range(3)]
+        lines += [
+            "  "
+            + "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=False))
+            + f"  {row[3]}"
+            for row in rows
+        ]
+    typer.echo("\n".join(lines))
 
 
 @app.command()
@@ -192,6 +218,28 @@ def _display_value(metric: Metric, result: pd.DataFrame, output: OutputSpec) -> 
     if metric.format is None:
         return format_raw(value)
     return format_value(value, metric.format, output.language, output.currency)
+
+
+def _describe_block(block: Block) -> tuple[str, str, str, str]:
+    match block:
+        case TextBlock() | ValueBlock():
+            kind = "value" if isinstance(block, ValueBlock) else "text"
+            label = f"{block.label}: " if isinstance(block, ValueBlock) and block.label else ""
+            text = (label + block.text).replace("\n", " / ")
+            summary = text if len(text) <= 60 else text[:57] + "..."
+        case TableBlock():
+            kind = "table"
+            summary = f"{len(block.rows)} rows, columns {', '.join(block.columns)}"
+        case ChartBlock():
+            kind = "chart"
+            summary = (
+                f"{block.chart}, {len(block.categories)} categories, "
+                f"series {', '.join(block.series)}"
+            )
+        case ImageBlock():
+            kind = "image"
+            summary = f"{block.mime_type}, {len(block.data)} bytes"
+    return block.slot, kind, block.target or "-", summary
 
 
 def _render_document(profile: DocumentProfile) -> str:
