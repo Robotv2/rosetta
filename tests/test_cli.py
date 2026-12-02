@@ -1,4 +1,5 @@
 import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -385,3 +386,27 @@ def test_apply_reports_a_failing_model_call(
 
     assert result.exit_code == 1
     assert "Error: the model call failed (AuthenticationError: invalid x-api-key)" in result.stderr
+
+
+def test_provider_keys_are_read_from_the_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("ROSETTA_TEST_PROVIDER_KEY=from-file\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ROSETTA_TEST_PROVIDER_KEY", raising=False)
+
+    runner.invoke(app, ["version"])
+
+    assert os.environ.pop("ROSETTA_TEST_PROVIDER_KEY") == "from-file"
+
+
+def test_variables_already_set_win_over_the_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("ROSETTA_TEST_PROVIDER_KEY=from-file\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ROSETTA_TEST_PROVIDER_KEY", "from-shell")
+
+    runner.invoke(app, ["version"])
+
+    assert os.environ["ROSETTA_TEST_PROVIDER_KEY"] == "from-shell"

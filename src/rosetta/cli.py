@@ -5,6 +5,7 @@ from typing import Annotated
 
 import pandas as pd
 import typer
+from dotenv import load_dotenv
 
 from rosetta import __version__
 from rosetta.assemble import build_document
@@ -41,7 +42,8 @@ app = typer.Typer(
 
 @app.callback()
 def main() -> None:
-    pass
+    # Provider SDKs read their keys (ANTHROPIC_API_KEY, OPENAI_API_KEY...) from the environment.
+    load_dotenv(Path.cwd() / ".env")
 
 
 @app.command()
