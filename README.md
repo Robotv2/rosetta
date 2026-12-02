@@ -17,7 +17,10 @@ those figures.
 
 - **Spec**: a YAML file that declares the expected inputs (by role and file pattern), the
   figures to compute as declarative queries, and the pages of the output with their slots.
-- **Learn** (in progress): draft the spec from example inputs and reference outputs.
+- **Learn**: from pairs of inputs and the document made from them, find the query behind each
+  number shown. Obvious figures are tried first; an agent with read-only table tools searches
+  the others, and a candidate is kept only if it reproduces the number in every example. The
+  model then describes each text, and the spec is replayed to count the blocks it rebuilds.
 
 The workflows are LangGraph state graphs on top of LangChain chat models, so any provider
 supported by `init_chat_model` can be used.
@@ -41,14 +44,17 @@ cp .env.example .env
 ## Usage
 
 ```bash
-rosetta inspect inputs/                          # profile tables, documents and images
-rosetta check spec.yaml inputs/                  # validate inputs and compute the figures
-rosetta render spec.yaml inputs/ -o review.pptx  # build the output without calling a model
-rosetta apply spec.yaml inputs/ -o review.pptx   # same, with the text slots written by the model
+rosetta inspect inputs/                                 # profile tables, documents and images
+rosetta outline review.pptx                             # list the blocks of a finished document
+rosetta learn nov/ nov.pptx dec/ dec.pptx -o spec.yaml  # learn a spec from examples
+rosetta check spec.yaml inputs/                         # validate inputs and compute the figures
+rosetta render spec.yaml inputs/ -o review.pptx         # build the output without calling a model
+rosetta apply spec.yaml inputs/ -o review.pptx          # same, with the text slots written by the model
 ```
 
-`--format markdown` renders the same spec to another format. `apply` exits with code 2 when the
-file was written but a text still cites a number that is not among the computed figures.
+`--format markdown` renders the same spec to another format. `learn` exits with code 2 when the
+spec was written but some blocks could not be learned, `apply` when the file was written but a
+text still cites a number that is not among the computed figures.
 
 ```text
 $ rosetta inspect december/
