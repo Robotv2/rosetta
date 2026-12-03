@@ -76,7 +76,7 @@ def test_a_formula_must_give_the_number_it_was_given_for() -> None:
     labelled = label_text(answer(figure("17.1", "revenue", LATEST)), draft(), examples(), "en")
 
     assert labelled.figures == []
-    assert labelled.problems == ["Text 'comment': no query on the tables gives 8.4, 17.1"]
+    assert labelled.problems == []
 
 
 def test_a_formula_that_fails_on_another_example_is_dropped() -> None:

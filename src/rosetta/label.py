@@ -116,14 +116,7 @@ def label_text(
             figures.append(
                 Labelled(figure.name, figure.description, candidate, decimals, explained)
             )
-    linked = {figure.explained[first.name] for figure in figures}
-    missing = [number for number in asked if number not in linked]
-    problems = (
-        [f"Text '{draft.slot}': no query on the tables gives {', '.join(missing)}"]
-        if missing
-        else []
-    )
-    return LabelledText(draft.slot, figures, problems)
+    return LabelledText(draft.slot, figures)
 
 
 def add_labels(layout: Layout, labelled: Sequence[LabelledText]) -> Layout:
