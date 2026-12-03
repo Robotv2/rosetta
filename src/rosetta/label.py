@@ -29,6 +29,8 @@ expression over named figures, each figure being a query on one table.
   in thousands or millions while the table holds units needs a division, such as '/ 1000'; a
   percentage is given as written, 12 for 12%, so a change between two periods is
   '(latest - previous) / previous * 100'.
+- Each query returns one value: one aggregation, such as a sum, and no group_by, even when
+  the filters already leave a single row.
 - Pick periods with the relative selectors '@latest', '@previous' or '@latest-N', never a
   fixed date, so that the same computation works on the next files.
 - Leave out numbers that are part of a name or a date.
@@ -97,7 +99,7 @@ def label_text(
             continue
         candidate = _candidate(figure.formula)
         # A fixed date may fit every example by chance, as the month before the next one.
-        if fixed_dates(candidate):
+        if fixed_dates(candidate) or not _single_values(candidate):
             continue
         explained = {}
         decimals = None
@@ -176,6 +178,14 @@ def _candidate(formula: InlineExpression) -> Candidate:
     if name in formula.figures:
         return Candidate(query=formula.figures[name])
     return Candidate(formula=formula)
+
+
+def _single_values(candidate: Candidate) -> bool:
+    """Whether every query gives one value the way a spec metric does, not one row by chance."""
+    queries = [candidate.query] if candidate.query is not None else []
+    if candidate.formula is not None:
+        queries += candidate.formula.figures.values()
+    return all(Metric(name="figure", query=query).is_scalar for query in queries)
 
 
 def _value(candidate: Candidate, tables: TableCatalog) -> Decimal | None:

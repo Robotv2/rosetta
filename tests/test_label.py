@@ -96,6 +96,23 @@ def test_a_formula_with_a_fixed_date_is_dropped() -> None:
     assert labelled.figures == []
 
 
+def test_a_query_must_aggregate_to_one_value() -> None:
+    latest = {"column": "month", "op": "eq", "value": "@latest"}
+
+    def row(region: str) -> dict[str, Any]:
+        where = [latest, {"column": "region", "op": "eq", "value": region}]
+        return {"table": "sales", "filters": where, "columns": ["revenue"]}
+
+    rows = {
+        "expression": "(north + south) / 1000",
+        "figures": {"north": row("North"), "south": row("South")},
+    }
+
+    labelled = label_text(answer(figure("8.4", "revenue", rows)), draft(), examples(), "en")
+
+    assert labelled.figures == []
+
+
 def test_an_invalid_answer_becomes_a_problem() -> None:
     model = ToolCallingChatModel(respond=turns(AIMessage("I cannot tell.")))
 
