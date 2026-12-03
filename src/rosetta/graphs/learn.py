@@ -10,6 +10,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 from pydantic import ValidationError
 
+from rosetta.align import align_texts
 from rosetta.classify import Layout, TextDraft, classify, looks_like_figure
 from rosetta.contracts import bind_inputs
 from rosetta.describe import describe_text
@@ -98,9 +99,13 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
             raise LearnError(f"Cannot learn from {suffix} references yet")
         inputs = [load_inputs([pair.inputs]) for pair in pairs]
         contracts = draft_contracts(inputs)
+        references = [read_outline(pair.reference) for pair in pairs]
+        # Markdown blocks are named by position; slide shapes keep the names of the template.
+        if suffix == ".md":
+            references = [references[0], *(align_texts(references[0], r) for r in references[1:])]
         examples = [
-            Example(_name(pair), bind_inputs(contracts, found), read_outline(pair.reference))
-            for pair, found in zip(pairs, inputs, strict=True)
+            Example(_name(pair), bind_inputs(contracts, found), reference)
+            for pair, found, reference in zip(pairs, inputs, references, strict=True)
         ]
         locales = locales_for(example.reference for example in examples)
         return {

@@ -41,6 +41,23 @@ def test_a_spec_is_learned_from_two_markdown_examples(tmp_path: Path) -> None:
     assert (result.score.reproduced, result.score.total, result.score.written) == (6, 6, 2)
 
 
+def test_a_paragraph_added_in_one_example_does_not_shift_the_others(tmp_path: Path) -> None:
+    november, december = make_pair(tmp_path, "november"), make_pair(tmp_path, "december")
+    text = december.reference.read_text(encoding="utf-8")
+    added = "A large retailer joined the customer base during the month."
+    december.reference.write_text(
+        text.replace("Revenue rose", f"{added}\n\nRevenue rose"), encoding="utf-8"
+    )
+    model = ToolCallingChatModel(respond=respond)
+
+    result = learn_spec(model, [november, december])
+
+    [described] = [call[-1].text for call in model.calls if "Text in each" in call[-1].text]
+    assert "- december: Revenue rose to €13.2K on a new contract." in described
+    assert added not in described
+    assert result.notes == []
+
+
 def test_references_must_share_a_format(tmp_path: Path) -> None:
     november, december = make_pair(tmp_path, "november"), make_pair(tmp_path, "december")
     other = tmp_path / "december.pptx"
