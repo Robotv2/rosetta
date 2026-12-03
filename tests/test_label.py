@@ -113,6 +113,37 @@ def test_a_query_must_aggregate_to_one_value() -> None:
     assert labelled.figures == []
 
 
+def test_a_rejected_formula_is_sent_back_once_with_the_reason() -> None:
+    both = {**total("@previous"), "columns": ["revenue"]}
+    invalid = {"expression": "revenue / 1000", "figures": {"revenue": both}}
+    model = ToolCallingChatModel(
+        respond=turns(
+            call(
+                "TextFigures",
+                figures=[figure("8.4", "revenue", LATEST), figure("17.1", "previous", invalid)],
+            ),
+            call("TextFigures", 2, figures=[figure("17.1", "previous", PREVIOUS)]),
+        )
+    )
+
+    labelled = label_text(model, draft(), examples(), "en")
+
+    assert [item.name for item in labelled.figures] == ["revenue", "previous"]
+    feedback = model.calls[1][-1].text
+    assert feedback.startswith("These formulas were rejected:\n- 17.1: it cannot be computed:")
+    assert "either columns or aggregations" in feedback
+    assert len(model.calls) == 2
+
+
+def test_the_reason_names_the_value_obtained() -> None:
+    model = answer(figure("17.1", "revenue", LATEST))
+
+    label_text(model, draft(), examples(), "en")
+
+    assert "- 17.1: it gives 8.4005, which does not round to 17.1" in model.calls[1][-1].text
+    assert len(model.calls) == 2
+
+
 def test_an_invalid_answer_becomes_a_problem() -> None:
     model = ToolCallingChatModel(respond=turns(AIMessage("I cannot tell.")))
 

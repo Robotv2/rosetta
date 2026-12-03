@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pandas as pd
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from rosetta.catalog import TableCatalog
@@ -20,6 +20,7 @@ from rosetta.query import QueryError, TableQuery
 from rosetta.spec import Formula, Metric, Slot
 
 MAX_VALUES = 50
+MAX_ATTEMPTS = 2
 
 LABEL_PROMPT = """You read one passage of a document and the data tables it was written from.
 For each number you are asked about, say how it is computed from the tables: an arithmetic
@@ -75,6 +76,7 @@ def label_text(
 
     The model reads the first example. A formula is kept when it gives, on the first example,
     the very number it was given for and, on every other example, a number the text cites.
+    Rejected formulas are sent back once with the reason, for the model to correct them.
     """
     first = examples[0]
     asked = draft.uncovered.get(first.name, [])
@@ -83,42 +85,80 @@ def label_text(
         f"Passage:\n{draft.texts[0]}\n\n"
         f"Numbers to explain: {', '.join(asked)}"
     )
-    try:
-        answer = TextFigures.model_validate(
-            model.with_structured_output(TextFigures).invoke(
-                [SystemMessage(LABEL_PROMPT), HumanMessage(request)]
+    messages: list[BaseMessage] = [SystemMessage(LABEL_PROMPT), HumanMessage(request)]
+    kept: dict[str, Labelled] = {}
+    for _ in range(MAX_ATTEMPTS):
+        try:
+            answer = TextFigures.model_validate(
+                model.with_structured_output(TextFigures).invoke(messages)
             )
-        )
-    except ValueError as error:
-        return LabelledText(draft.slot, problems=[f"Text '{draft.slot}': no valid answer: {error}"])
+        except ValueError as error:
+            problem = f"Text '{draft.slot}': no valid answer: {error}"
+            return LabelledText(draft.slot, list(kept.values()), [problem])
+        rejected = []
+        for figure in answer.figures:
+            written = [number.text for number in extract_numbers(figure.number, language)]
+            if figure.formula is None or not written or written[0] not in asked:
+                continue
+            if written[0] in kept:
+                continue
+            checked = _check(figure, written[0], draft, examples, language)
+            if isinstance(checked, Labelled):
+                kept[written[0]] = checked
+            else:
+                rejected.append(f"- {written[0]}: {checked}")
+        if not rejected:
+            break
+        messages = [
+            *messages[:2],
+            HumanMessage(
+                "These formulas were rejected:\n"
+                + "\n".join(rejected)
+                + "\nGive corrected figures for these numbers only."
+            ),
+        ]
+    return LabelledText(draft.slot, list(kept.values()))
 
-    figures: list[Labelled] = []
-    for figure in answer.figures:
-        written = [number.text for number in extract_numbers(figure.number, language)]
-        if figure.formula is None or not written or written[0] not in asked:
-            continue
-        candidate = _candidate(figure.formula)
-        # A fixed date may fit every example by chance, as the month before the next one.
-        if fixed_dates(candidate) or not _single_values(candidate):
-            continue
-        explained = {}
-        decimals = None
-        for example in examples:
-            value = _value(candidate, example.bound.tables)
-            cited = written[:1] if example is first else draft.uncovered.get(example.name, [])
-            match = _matching(value, cited, language)
-            if match is None:
-                break
-            number, places = match
-            explained[example.name] = number
-            if decimals is None:
-                decimals = places
-        else:
-            assert decimals is not None
-            figures.append(
-                Labelled(figure.name, figure.description, candidate, decimals, explained)
-            )
-    return LabelledText(draft.slot, figures)
+
+def _check(
+    figure: TextFigure,
+    number: str,
+    draft: TextDraft,
+    examples: Sequence[Example],
+    language: str,
+) -> Labelled | str:
+    """The figure checked on every example, or why it is rejected, worded for the model."""
+    assert figure.formula is not None
+    candidate = _candidate(figure.formula)
+    # A fixed date may fit every example by chance, as the month before the next one.
+    dates = fixed_dates(candidate)
+    if dates:
+        return (
+            f"it uses the fixed date {', '.join(dates)}; use '@latest', '@previous' or "
+            "'@latest-N' instead"
+        )
+    if not _single_values(candidate):
+        return (
+            "a query returns rows rather than one value; give it one aggregation, such as a "
+            "sum, with neither 'columns' nor 'group_by'"
+        )
+    explained = {}
+    decimals = None
+    for position, example in enumerate(examples):
+        value = _value(candidate, example.bound.tables)
+        if isinstance(value, str):
+            return f"it cannot be computed: {value}"
+        cited = [number] if position == 0 else draft.uncovered.get(example.name, [])
+        match = _matching(value, cited, language)
+        if match is None and position == 0:
+            return f"it gives {value:f}, which does not round to {number}"
+        if match is None:
+            return f"it gives {value:f} on another example, a number its text does not cite"
+        explained[example.name] = match[0]
+        if decimals is None:
+            decimals = match[1]
+    assert decimals is not None
+    return Labelled(figure.name, figure.description, candidate, decimals, explained)
 
 
 def add_labels(layout: Layout, labelled: Sequence[LabelledText]) -> Layout:
@@ -188,18 +228,17 @@ def _single_values(candidate: Candidate) -> bool:
     return all(Metric(name="figure", query=query).is_scalar for query in queries)
 
 
-def _value(candidate: Candidate, tables: TableCatalog) -> Decimal | None:
+def _value(candidate: Candidate, tables: TableCatalog) -> Decimal | str:
+    """The value of a candidate, or the error that prevents computing it."""
     try:
         value = float(scalar(candidate.compute(tables)))
-    except (QueryError, ValueError, TypeError, KeyError):
-        return None
-    return None if math.isnan(value) else Decimal(repr(value))
+    except (QueryError, ValueError, TypeError, KeyError) as error:
+        return str(error)
+    return "the result is empty" if math.isnan(value) else Decimal(repr(value))
 
 
-def _matching(value: Decimal | None, cited: Sequence[str], language: str) -> tuple[str, int] | None:
+def _matching(value: Decimal, cited: Sequence[str], language: str) -> tuple[str, int] | None:
     """The first cited number the value reads as, with its decimals."""
-    if value is None:
-        return None
     for text in cited:
         for number in extract_numbers(text, language):
             # Small counts pass any check, so they say nothing about a formula.
