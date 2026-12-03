@@ -4,33 +4,119 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-6b7076)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b7076)](LICENSE)
 
-Rosetta learns how a set of input files, whatever their format, is turned into an output
-document. It stores that knowledge as a reusable spec and replays it on new inputs. Figures are
-computed by code; the model only writes the text, and every number it cites is checked against
-those figures.
+Rosetta is an AI agent that learns how a report is made and then writes the next one. Give it
+a few past reports with the files they were built from, whatever their format: it works out
+where each figure comes from, saves that as a reusable spec, and replays the spec on new files.
+Figures are computed by code. A language model writes the commentary, and every number it
+cites is checked against those figures.
 
 ![Three input files go through spec.yaml and become both a PowerPoint slide and a Markdown report; next month, new files go through the same spec](docs/overview.png)
 
 ## How it works
 
-![Bind, Compute, Write, Check and Render: only Write uses the model, and Check sends a text back for one rewrite when it cites a number that was not computed](docs/pipeline.png)
+Rosetta works in two steps. You run `learn` once on a few past reports to get a spec, then
+`apply` every time new files arrive to build the next report from that spec.
 
-- **Spec**: a YAML file that declares the expected inputs (by role and file pattern), the
-  figures to compute as declarative queries, and the pages of the output with their slots.
-- **Learn**: from pairs of inputs and the document made from them, find the query behind each
-  number shown. Obvious figures are tried first; an agent with read-only table tools searches
-  the others, and a candidate is kept only if it reproduces the number in every example. The
-  model then describes each text, and the spec is replayed to count the blocks it rebuilds.
+### The spec
 
-The workflows are LangGraph state graphs on top of LangChain chat models, so any provider
-supported by `init_chat_model` can be used.
+The spec is a YAML file you can read and edit by hand. It has three parts:
+
+- `inputs` lists the files expected: a role, a file pattern and, for tables, the columns and
+  their types.
+- `metrics` defines the figures, as declarative queries (filter, group, aggregate, sort) or as
+  formulas over other figures. A filter like `@latest` picks the most recent period, so the
+  same query still works on the next files.
+- `output` lists the pages and their slots. A slot holds a value, a table, a chart, an image,
+  a fixed text, or a text the model writes from the figures and documents it is given.
+
+```yaml
+name: Sales review
+inputs:
+  - role: sales
+    kind: table
+    file_pattern: sales_*.xlsx
+    columns:
+      - {name: month, dtype: date}
+      - {name: region, dtype: string}
+      - {name: revenue, dtype: float}
+  - role: board_memo
+    kind: document
+    file_pattern: board_memo*.docx
+metrics:
+  - name: revenue_latest
+    query:
+      table: sales
+      filters: [{column: month, op: eq, value: "@latest"}]
+      aggregations: [{column: revenue, function: sum}]
+  - name: revenue_previous
+    query:
+      table: sales
+      filters: [{column: month, op: eq, value: "@previous"}]
+      aggregations: [{column: revenue, function: sum}]
+  - name: revenue_change
+    formula: {expression: (revenue_latest - revenue_previous) / revenue_previous}
+    format: percent_signed
+output:
+  format: pptx
+  template: november.pptx
+  pages:
+    - title: Overview
+      slots:
+        - {id: kpi_revenue, kind: value, metric: revenue_latest, target: "shape:KPI 1"}
+        - id: commentary
+          kind: text
+          target: "shape:Commentary"
+          instructions: Comment on the change in revenue, citing the board memo.
+          metrics: [revenue_latest, revenue_change]
+          inputs: [board_memo]
+          max_chars: 300
+```
+
+### Learn: from past reports to a spec
+
+`learn` takes pairs of inputs and the report made from them. With two pairs or more it can see
+what changes from one report to the next and what stays the same.
+
+1. It reads the input files and splits each report into blocks.
+2. For each number shown, it looks for the query that produces it. Common figures are tried
+   first (totals, the same per period, changes between periods, figures by group), then an
+   agent with read-only table tools searches for the rest. A query is kept only if it gives
+   the right number in every example.
+3. A text that is the same in every report stays fixed. A text that changes becomes a slot for
+   the model, and the numbers it cites are traced to queries the same way.
+4. The model writes instructions for each text slot, so the text can be written again on new
+   data.
+5. The spec is replayed on the examples without a model, and `learn` reports how many blocks
+   it rebuilds exactly.
+
+### Apply: from new files to a new report
+
+![Compute the figures with code, write the text with the model and check its numbers, then build the report. A text with an unknown number is rewritten once.](docs/pipeline.png)
+
+Each new file is matched to its role and its columns are checked before any figure is
+computed. Only the middle step calls a model. Each text is then checked: a number passes only
+if it appears in the figures or documents the model was given, and the text must fit the
+slot's length limit. A text that fails gets one rewrite with the problems listed. If it still
+fails, the report is written anyway and `apply` exits with code 2 so you know which texts to
+review.
+
+`render` skips the model and leaves a marker in each text slot, which is enough to check the
+layout and the figures.
+
+The workflows are LangGraph state graphs over LangChain chat models, so any provider that
+`init_chat_model` supports will work.
 
 ## Supported formats
 
-|         | Today | Planned |
-| ------- | ----- | ------- |
-| Inputs  | CSV and Excel, read as tables<br>PDF, Word, PowerPoint, Markdown, text and images, given to the model as context | Structure read from existing documents and decks |
-| Outputs | Markdown<br>PowerPoint, from scratch or by filling an existing deck used as a template | Word, Excel |
+| Used as | Formats | What Rosetta does with them |
+| ------- | ------- | --------------------------- |
+| Data | CSV, Excel | Reads them as tables and computes every figure from them |
+| Context | PDF, Word, PowerPoint, Markdown, text, images | Gives them to the model when it writes a text; images can also be placed in the report |
+| Past reports, for `learn` | Markdown, PowerPoint | Reads them block by block to learn the spec |
+| New reports, from `apply` | Markdown, PowerPoint | Builds them from scratch, or fills the reference deck for PowerPoint |
+
+Word and Excel reports are planned, as is reading the structure of documents and not only their
+text.
 
 ## Installation
 
@@ -52,9 +138,9 @@ rosetta render spec.yaml inputs/ -o review.pptx         # build the output witho
 rosetta apply spec.yaml inputs/ -o review.pptx          # same, with the text slots written by the model
 ```
 
-`--format markdown` renders the same spec to another format. `learn` exits with code 2 when the
-spec was written but some blocks could not be learned, `apply` when the file was written but a
-text still cites a number that is not among the computed figures.
+`--format markdown` renders the same spec to another format. Exit code 2 means the file was
+written but needs a look: for `learn`, some blocks were not learned or not rebuilt exactly; for
+`apply`, some texts still fail the check.
 
 ```text
 $ rosetta inspect december/
