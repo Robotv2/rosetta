@@ -137,3 +137,17 @@ def _args(
 ) -> tuple[TextSlot, TransformationSpec, dict[str, Any], BoundInputs]:
     spec, slot, results, bound = prepare(payload, paths)
     return slot, spec, results, bound
+
+
+def test_a_figure_is_shown_with_its_decimals(
+    spec_payload: dict[str, Any], paths: list[Path]
+) -> None:
+    query = {"table": "revenue", "aggregations": [{"column": "revenue", "function": "mean"}]}
+    spec_payload["metrics"].append({"name": "average_revenue", "query": query, "decimals": 1})
+    spec_payload["output"]["pages"][0]["slots"][4]["metrics"].append("average_revenue")
+    spec, slot, results, bound = prepare(spec_payload, paths)
+    value = float(results["average_revenue"].iat[0, 0])
+
+    texts = context_texts(slot, spec, results, bound)
+
+    assert f"- average_revenue: {value:,.1f}" in texts

@@ -98,6 +98,9 @@ class Metric(_StrictModel):
     formats: dict[str, ValueFormat] = Field(
         default_factory=dict, description="Display format of table columns, by column name."
     )
+    decimals: int | None = Field(
+        default=None, ge=0, description="Digits after the decimal point of an unformatted value."
+    )
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
@@ -105,6 +108,10 @@ class Metric(_StrictModel):
             raise ValueError(f"Metric '{self.name}' needs exactly one of 'query' or 'formula'")
         if self.format is not None and not self.is_scalar:
             raise ValueError(f"Metric '{self.name}': a format only applies to a single value")
+        if self.decimals is not None and (self.format is not None or not self.is_scalar):
+            raise ValueError(
+                f"Metric '{self.name}': decimals only apply to a single value without a format"
+            )
         if self.formats and self.is_scalar:
             raise ValueError(f"Metric '{self.name}': column formats only apply to a table")
         return self
