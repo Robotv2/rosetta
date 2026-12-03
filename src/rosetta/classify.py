@@ -34,7 +34,7 @@ class TextDraft:
     target: str | None
     texts: list[str]
     metrics: list[str]
-    uncovered: list[str] = field(default_factory=list)
+    uncovered: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -212,7 +212,7 @@ class _Builder:
         return TextDraft(slot=block.slot, target=block.target, texts=texts, metrics=[])
 
     def cite(self, pages: list[PageDraft]) -> None:
-        """Fill each text with the figures its numbers come from; keep the others as uncovered."""
+        """Fill each text with the shown figures it cites; list its other numbers by example."""
         shown = {
             slot.id: slot.metric
             for page in pages
@@ -225,7 +225,7 @@ class _Builder:
                 if not isinstance(draft, TextDraft):
                     continue
                 cited: list[str] = []
-                uncovered: list[str] = []
+                uncovered: dict[str, list[str]] = {}
                 for example, text in zip(self.examples, draft.texts, strict=True):
                     allowed = {
                         metric: allowed_values(_texts(example.reference.block(slot)), language)
@@ -241,7 +241,7 @@ class _Builder:
                         ]
                         cited += owners
                         if not owners:
-                            uncovered.append(f"{number.text} ({example.name})")
+                            uncovered.setdefault(example.name, []).append(number.text)
                 page.slots[index] = TextDraft(
                     draft.slot,
                     draft.target,
@@ -249,11 +249,6 @@ class _Builder:
                     list(dict.fromkeys(cited)),
                     uncovered,
                 )
-                if uncovered:
-                    self.notes.append(
-                        f"Text '{draft.slot}' cites numbers no figure explains: "
-                        + ", ".join(uncovered)
-                    )
 
 
 def _data(example: Example, slot: str) -> bytes:

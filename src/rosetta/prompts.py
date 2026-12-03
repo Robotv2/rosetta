@@ -1,8 +1,11 @@
+import math
 from collections.abc import Mapping
+from numbers import Real
 from typing import Any
 
 import pandas as pd
 from babel import Locale
+from babel.numbers import format_decimal
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from rosetta.contracts import BoundInputs
@@ -59,7 +62,7 @@ def figure_lines(
         metric = metrics[name]
         note = f" ({metric.description})" if metric.description else ""
         if metric.is_scalar:
-            value = _display(scalar(results[name]), metric.format, spec.output)
+            value = _display(scalar(results[name]), metric.format, spec.output, metric.decimals)
             lines.append(f"- {name}: {value}{note}")
         else:
             frame = results[name]
@@ -104,7 +107,13 @@ def _rules(output: OutputSpec, slot: TextSlot) -> str:
     return f"You write one passage of a document, in {language}.{tone}\nRules:\n{listed}"
 
 
-def _display(value: Any, style: ValueFormat | None, output: OutputSpec) -> str:
+def _display(
+    value: Any, style: ValueFormat | None, output: OutputSpec, decimals: int | None = None
+) -> str:
+    if style is None and decimals is not None and isinstance(value, Real) and not math.isnan(value):
+        pattern = "#,##0" + ("." + "0" * decimals if decimals else "")
+        language = output.language.replace("-", "_")
+        return format_decimal(float(value), format=pattern, locale=language)
     if style is None:
         return format_raw(value)
     return format_value(value, style, output.language, output.currency)

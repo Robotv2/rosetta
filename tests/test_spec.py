@@ -347,3 +347,12 @@ def test_a_query_over_a_source_cannot_read_input_columns(spec_payload: dict[str,
         ValidationError, match=r"Unknown column\(s\) \['month'\] in the source result"
     ):
         TransformationSpec.model_validate(spec_payload)
+
+
+def test_decimals_only_apply_to_a_plain_single_value(spec_payload: dict[str, Any]) -> None:
+    spec_payload["metrics"][1]["decimals"] = 1
+    TransformationSpec.model_validate(spec_payload)
+    spec_payload["metrics"][0]["decimals"] = 1
+
+    with pytest.raises(ValidationError, match="decimals only apply to a single value"):
+        TransformationSpec.model_validate(spec_payload)

@@ -10,12 +10,14 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 from pydantic import ValidationError
 
+from rosetta.align import align_texts
 from rosetta.classify import Layout, TextDraft, classify, looks_like_figure
 from rosetta.contracts import bind_inputs
 from rosetta.describe import describe_text
 from rosetta.examples import Example, LearnError, draft_contracts, role_name
 from rosetta.figures import Locale, locales_for
 from rosetta.graphs.figure_search import search_figure
+from rosetta.label import LabelledText, add_labels, label_text, uncovered_notes
 from rosetta.numbers import extract_numbers
 from rosetta.outlines import read_outline
 from rosetta.output import OutputDocument, TextBlock
@@ -67,6 +69,7 @@ class LearnState(TypedDict, total=False):
     found: Annotated[dict[str, Found], _merge]
     searched: Annotated[list[str], operator.add]
     layout: Layout
+    labels: Annotated[list[LabelledText], operator.add]
     texts: Annotated[dict[str, TextSlot], _merge]
     notes: Annotated[list[str], operator.add]
     spec: TransformationSpec
@@ -79,6 +82,12 @@ class SearchTask(TypedDict):
     locales: list[Locale]
 
 
+class LabelTask(TypedDict):
+    draft: TextDraft
+    examples: list[Example]
+    language: str
+
+
 class DescribeTask(TypedDict):
     draft: TextDraft
     examples: list[Example]
@@ -86,7 +95,7 @@ class DescribeTask(TypedDict):
 
 
 def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any, Any]:
-    """read -> obvious figures -> searches in parallel -> classify -> descriptions -> spec."""
+    """read -> obvious figures -> searches -> classify -> text figures -> descriptions -> spec."""
 
     def read(state: LearnState) -> dict[str, Any]:
         pairs = state["pairs"]
@@ -98,9 +107,13 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
             raise LearnError(f"Cannot learn from {suffix} references yet")
         inputs = [load_inputs([pair.inputs]) for pair in pairs]
         contracts = draft_contracts(inputs)
+        references = [read_outline(pair.reference) for pair in pairs]
+        # Markdown blocks are named by position; slide shapes keep the names of the template.
+        if suffix == ".md":
+            references = [references[0], *(align_texts(references[0], r) for r in references[1:])]
         examples = [
-            Example(_name(pair), bind_inputs(contracts, found), read_outline(pair.reference))
-            for pair, found in zip(pairs, inputs, strict=True)
+            Example(_name(pair), bind_inputs(contracts, found), reference)
+            for pair, found, reference in zip(pairs, inputs, references, strict=True)
         ]
         locales = locales_for(example.reference for example in examples)
         return {
@@ -135,6 +148,29 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
 
     def classify_blocks(state: LearnState) -> dict[str, Any]:
         return {"layout": classify(state["examples"], state.get("found", {}))}
+
+    def dispatch_labels(state: LearnState) -> list[Send] | str:
+        first = state["examples"][0].name
+        tasks = [
+            Send(
+                "label",
+                LabelTask(
+                    draft=draft, examples=state["examples"], language=state["layout"].language
+                ),
+            )
+            for page in state["layout"].pages
+            for draft in page.slots
+            if isinstance(draft, TextDraft) and draft.uncovered.get(first)
+        ]
+        return tasks or "cite"
+
+    def label(state: LabelTask) -> dict[str, Any]:
+        labelled = label_text(model, state["draft"], state["examples"], state["language"])
+        return {"labels": [labelled], "notes": labelled.problems}
+
+    def cite(state: LearnState) -> dict[str, Any]:
+        layout = add_labels(state["layout"], state.get("labels", []))
+        return {"layout": layout, "notes": uncovered_notes(layout)}
 
     def dispatch_descriptions(state: LearnState) -> list[Send] | str:
         tasks = [
@@ -172,6 +208,8 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
     graph.add_node("obvious", obvious)
     graph.add_node("search", search, input_schema=SearchTask)
     graph.add_node("classify", classify_blocks)
+    graph.add_node("label", label, input_schema=LabelTask)
+    graph.add_node("cite", cite)
     graph.add_node("describe", describe, input_schema=DescribeTask)
     graph.add_node("assemble", assemble)
     graph.add_node("score", score)
@@ -179,7 +217,9 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
     graph.add_edge("read", "obvious")
     graph.add_conditional_edges("obvious", dispatch_searches, ["search", "classify"])
     graph.add_edge("search", "classify")
-    graph.add_conditional_edges("classify", dispatch_descriptions, ["describe", "assemble"])
+    graph.add_conditional_edges("classify", dispatch_labels, ["label", "cite"])
+    graph.add_edge("label", "cite")
+    graph.add_conditional_edges("cite", dispatch_descriptions, ["describe", "assemble"])
     graph.add_edge("describe", "assemble")
     graph.add_edge("assemble", "score")
     graph.add_edge("score", END)
@@ -198,6 +238,7 @@ def learn_spec(
             "template": template,
             "found": {},
             "searched": [],
+            "labels": [],
             "texts": {},
             "notes": [],
         }
