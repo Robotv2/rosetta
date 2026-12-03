@@ -17,6 +17,7 @@ from rosetta.describe import describe_text
 from rosetta.examples import Example, LearnError, draft_contracts, role_name
 from rosetta.figures import Locale, locales_for
 from rosetta.graphs.figure_search import search_figure
+from rosetta.label import uncovered_notes
 from rosetta.numbers import extract_numbers
 from rosetta.outlines import read_outline
 from rosetta.output import OutputDocument, TextBlock
@@ -139,7 +140,8 @@ def build_learn_graph(model: BaseChatModel) -> CompiledStateGraph[Any, Any, Any,
         return {"found": {state["slot"]: figure}, "searched": [state["slot"]]}
 
     def classify_blocks(state: LearnState) -> dict[str, Any]:
-        return {"layout": classify(state["examples"], state.get("found", {}))}
+        layout = classify(state["examples"], state.get("found", {}))
+        return {"layout": layout, "notes": uncovered_notes(layout)}
 
     def dispatch_descriptions(state: LearnState) -> list[Send] | str:
         tasks = [
